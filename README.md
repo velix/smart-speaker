@@ -123,6 +123,10 @@ Every voice turn is appended to one persistent sidebar chat (id kept in
 `.speaker-chat.json`, gitignored). The chat is a readable log of what jarvis
 heard and answered.
 
+If the chat record holds no text but a pending `ask_user` call, the daemon
+speaks that question aloud. Tool approval mode "full" leaves the call pending
+over the API. Any other empty record falls back to plain completion.
+
 OpenTerminal is supported but **opt-in** (`openwebui.terminal_id` in
 config.yaml). API callers must send `terminal_id` explicitly. The setting is
 left unset unless voice-triggered shell execution is accepted.

@@ -163,3 +163,72 @@ def test_server_chat_disabled_uses_plain_mode(tmp_path):
     c.client = httpx.Client(base_url=c.base, transport=httpx.MockTransport(handler))
     assert c.chat([{"role": "user", "content": "hi"}]) == "ok"
     assert captured["plain"].get("chat_id") is None
+
+
+def _ask_user_handler(captured, output):
+    """Mock where the Path A record holds an assistant message with empty
+    content and the given output items (e.g. a pending ask_user call)."""
+    def handler(request):
+        path = request.url.path
+        if path == "/api/v1/chats/new":
+            return httpx.Response(200, json={"id": "chat-1"})
+        if path.startswith("/api/v1/chats/") and request.method == "GET":
+            aid = captured["completion"]["id"]
+            return httpx.Response(200, json={"chat": {"history": {
+                "currentId": aid,
+                "messages": {aid: {"id": aid, "role": "assistant", "content": "",
+                                   "done": False, "output": output}}}}})
+        if path == "/api/chat/completions":
+            captured["completion"] = json.loads(request.read())
+            if "chat_id" in captured["completion"]:
+                return httpx.Response(200, json={"status": True})
+            captured["plain"] = True
+            return httpx.Response(200, json={"choices": [{"message": {"content": "plain reply"}}]})
+        if path.startswith("/api/tasks/chat/"):
+            return httpx.Response(200, json={"task_ids": []})
+        return httpx.Response(404)
+    return handler
+
+
+def test_pending_ask_user_question_is_spoken(tmp_path):
+    """Empty content + pending ask_user call (approval mode "full" leaves it
+    pending over the API): the question becomes the reply instead of raising
+    into the plain-completion fallback."""
+    ask_args = json.dumps({"questions": [
+        {"id": "project_ideas", "header": "Project Planning",
+         "question": "Would you like me to outline a basic plan for the RSS move?"}]})
+    output = [{"type": "function_call", "name": "list_available_skills",
+               "status": "completed", "arguments": "{}"},
+              {"type": "function_call", "name": "ask_user",
+               "status": "pending", "arguments": ask_args}]
+    captured = {}
+    c = _client(tmp_path / "chat.json")
+    c.client = httpx.Client(base_url=c.base,
+                            transport=httpx.MockTransport(_ask_user_handler(captured, output)))
+    out = c.chat([{"role": "user", "content": "vague project idea"}])
+    assert out == "Would you like me to outline a basic plan for the RSS move?"
+    assert "plain" not in captured          # no fallback was used
+
+
+def test_empty_content_without_ask_user_still_falls_back(tmp_path):
+    captured = {}
+    c = _client(tmp_path / "chat.json")
+    c.client = httpx.Client(base_url=c.base,
+                            transport=httpx.MockTransport(_ask_user_handler(captured, [])))
+    out = c.chat([{"role": "user", "content": "hi"}])
+    assert out == "plain reply"
+    assert captured.get("plain") is True
+
+
+def test_ask_user_question_helper():
+    msg = {"output": [{"type": "function_call", "name": "ask_user",
+                       "arguments": json.dumps({"questions": [
+                           {"question": "First?"}, {"question": "Second?"},
+                           {"question": "  "}]})}]}
+    assert OpenWebUIClient._ask_user_question(msg) == "First? Second?"
+    assert OpenWebUIClient._ask_user_question({"output": []}) == ""
+    assert OpenWebUIClient._ask_user_question({}) == ""
+    assert OpenWebUIClient._ask_user_question({"output": [
+        {"type": "function_call", "name": "ask_user", "arguments": "{bad json"}]}) == ""
+    assert OpenWebUIClient._ask_user_question({"output": [
+        {"type": "function_call", "name": "other_tool", "arguments": "{}"}]}) == ""

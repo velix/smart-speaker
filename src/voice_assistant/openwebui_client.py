@@ -152,8 +152,31 @@ class OpenWebUIClient:
         msg = c.json()["chat"]["history"]["messages"].get(assistant_id, {})
         content = (msg.get("content") or "").strip()
         if not content:
+            # No text but a pending ask_user call: the model wants a
+            # clarification answered first, and tool_approval_mode "full"
+            # leaves the call pending over the API. Speak the question
+            # instead of failing the turn.
+            content = self._ask_user_question(msg)
+        if not content:
             raise RuntimeError("empty assistant message in chat record")
         return content
+
+    @staticmethod
+    def _ask_user_question(msg: dict) -> str:
+        """Question text from an ask_user function call in the message output.
+        arguments is a JSON string: {"questions": [{"question": ...}, ...]}."""
+        for item in msg.get("output") or []:
+            if item.get("type") == "function_call" and item.get("name") == "ask_user":
+                try:
+                    args = json.loads(item.get("arguments") or "{}")
+                except ValueError:
+                    continue
+                questions = [q.get("question", "").strip()
+                             for q in args.get("questions") or []]
+                questions = [q for q in questions if q]
+                if questions:
+                    return " ".join(questions)
+        return ""
 
     def _ensure_chat(self, user_msg: dict, assistant_id: str, ts: int):
         """Return (chat_id, tail_message_id). Reuses the persistent chat;
