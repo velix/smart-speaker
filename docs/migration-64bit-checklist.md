@@ -32,7 +32,7 @@ Legend: **[<user>]** = manual step · **[agent]** = drivable over SSH ·
       - hostname: `rpi-mic`
       - username: `<user>` + the same password as before
       - SSH is enabled, **public-key auth is allowed**, and the existing key
-        is added: `~/.ssh/pi-smart-speaker.pub` (displayed on the Mac with
+        is added: `~/.ssh/<pi-key>.pub` (displayed on the Mac with
         cat for copying)
       - Wi-Fi credentials if Wi-Fi is used (the Pi currently uses it)
 - [ ] The Pi is booted. ~2 min is allowed for first-boot setup.

@@ -12,7 +12,7 @@ out of the box.)
 
 - Raspberry Pi Imager → **Raspberry Pi OS Lite (64-bit)**.
 - Imager settings (gear): hostname `rpi-mic`, user `<user>` + password,
-  SSH enabled with public-key auth (`~/.ssh/pi-smart-speaker.pub` is added),
+  SSH enabled with public-key auth (`~/.ssh/<pi-key>.pub` is added),
   Wi-Fi if used.
 
 ## 2. First login, sudo, apt [ssh from the Mac]

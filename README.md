@@ -97,6 +97,13 @@ Selected by `stt.engine` in config.yaml:
   test). Because the transcriber is an LLM, `stt.ollama.hints` biases it
   toward the configured proper nouns (hostnames, projects, names) that
   generic ASR mangles. `keep_alive` keeps the model in VRAM between turns.
+  `stt.ollama.keep_alive_interval` (default `600` s, `0` disables) runs a
+  background ping that refreshes `keep_alive`. The ping is a bare native
+  `/api/generate` with only `model` + `keep_alive` (`done_reason: "load"`).
+  The cold-load cost is paid in the background, not on a voice turn.
+  `stt.ollama.timeout` (default `180` s) is the read timeout for STT and
+  compression calls. The default covers a cold model load while the GPU box
+  is busy (measured over 60 s on 2026-11-27).
   The same warm model doubles as the **reply compressor** for over-long LLM
   replies (`server.max_reply_words`). The compression call uses Ollama's
   native `/api/chat` with `think: false`. The OpenAI-compatible endpoint

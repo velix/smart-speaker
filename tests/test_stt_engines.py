@@ -97,3 +97,73 @@ def test_transcribe_dispatch():
     assert va._transcribe(b"w") == "B-transcript"
     va.stt = None
     assert va._transcribe(b"w") == "A-transcript"
+
+
+def test_stt_timeout_default_raised_and_configurable():
+    stt = OllamaSTT({"base_url": "http://gpu:11434/v1", "model": "m"})
+    assert stt.client.timeout.read == 180.0   # covers a cold load on a busy GPU box
+    assert stt.client.timeout.connect == 5.0
+    stt2 = OllamaSTT({"base_url": "http://gpu:11434/v1", "model": "m", "timeout": 300})
+    assert stt2.client.timeout.read == 300.0
+
+
+def test_keep_alive_ping_payload():
+    stt = OllamaSTT({"base_url": "http://gpu:11434/v1", "model": "gemma4:e4b",
+                     "keep_alive": "45m"})
+
+    class FakeResponse:
+        status_code = 200
+        def json(self):
+            return {"done": True, "done_reason": "load"}
+
+    captured = {}
+    def fake_post(path, json=None):
+        captured["path"] = path
+        captured["payload"] = json
+        return FakeResponse()
+
+    stt.client = type("C", (), {"post": staticmethod(fake_post)})()
+    out = stt.keep_alive_ping()
+    assert out["done_reason"] == "load"
+    assert captured["path"] == "http://gpu:11434/api/generate"  # native root, not /v1
+    assert captured["payload"] == {"model": "gemma4:e4b", "keep_alive": "45m"}
+
+
+def test_keep_alive_ping_error_raises():
+    stt = OllamaSTT({"base_url": "http://gpu:11434/v1", "model": "m"})
+
+    class FakeResponse:
+        status_code = 500
+        text = "boom"
+
+    stt.client = type("C", (), {"post": staticmethod(lambda path, json=None: FakeResponse())})()
+    try:
+        stt.keep_alive_ping()
+    except RuntimeError as e:
+        assert "500" in str(e)
+    else:
+        raise AssertionError("expected RuntimeError")
+
+
+def test_keep_alive_thread_pings_then_stops():
+    import time
+    stt = OllamaSTT({"base_url": "http://gpu:11434/v1", "model": "m",
+                     "keep_alive_interval": 0.05})
+    calls = []
+    stt.keep_alive_ping = lambda: calls.append(1)
+    stt.start_keep_alive()
+    stt.start_keep_alive()          # idempotent — no second thread
+    time.sleep(0.22)
+    stt.stop_keep_alive()
+    n = len(calls)
+    assert n >= 2, f"expected repeated pings, got {n}"
+    assert stt._ka_thread is None
+    time.sleep(0.12)
+    assert len(calls) == n            # stopped — no further pings
+
+
+def test_keep_alive_disabled_with_zero_interval():
+    stt = OllamaSTT({"base_url": "http://gpu:11434/v1", "model": "m",
+                     "keep_alive_interval": 0})
+    stt.start_keep_alive()
+    assert stt._ka_thread is None

@@ -6,6 +6,7 @@ the transcript as message content. No auth needed on the LAN.
 """
 import base64
 import logging
+import threading
 
 import httpx
 
@@ -24,8 +25,17 @@ class OllamaSTT:
             self.prompt += (" The speaker may use these proper nouns, verbatim: "
                             + ", ".join(hints) + ".")
         self.keep_alive = cfg.get("keep_alive", "30m")
+        # Read timeout must cover a COLD model load under GPU contention —
+        # measured >60 s on a busy gpu-machine, which turned the old 60 s
+        # default into httpx.ReadTimeout mid-turn.
+        self.timeout = float(cfg.get("timeout", 180.0))
+        # Background ping interval (seconds) that refreshes keep_alive so user
+        # turns don't pay the cold load; 0 disables the pinger.
+        self.ping_interval = float(cfg.get("keep_alive_interval", 600))
         self.client = httpx.Client(
-            base_url=self.base, timeout=httpx.Timeout(60.0, connect=5.0))
+            base_url=self.base, timeout=httpx.Timeout(self.timeout, connect=5.0))
+        self._ka_stop = threading.Event()
+        self._ka_thread = None
 
     def payload(self, wav_bytes: bytes) -> dict:
         audio_b64 = base64.b64encode(wav_bytes).decode()
@@ -71,3 +81,44 @@ class OllamaSTT:
         if r.status_code != 200:
             raise RuntimeError(f"ollama compress {r.status_code}: {r.text[:200]}")
         return r.json()["message"]["content"].strip()
+
+    # ---------- keep-alive pinger ----------
+
+    def keep_alive_ping(self):
+        """Load/refresh the model in VRAM without generating anything.
+
+        A bare native /api/generate with only model+keep_alive returns
+        done_reason="load" immediately when warm (verified on Ollama 0.40.x);
+        a cold load still takes its time, but here in the background instead
+        of blowing the read timeout on a user turn."""
+        api_root = self.base.removesuffix("/v1")   # native API is NOT under /v1
+        r = self.client.post(api_root + "/api/generate", json={
+            "model": self.model, "keep_alive": self.keep_alive})
+        if r.status_code != 200:
+            raise RuntimeError(f"ollama keep-alive {r.status_code}: {r.text[:200]}")
+        return r.json()
+
+    def start_keep_alive(self):
+        """Ping now, then every ping_interval s, until stop_keep_alive()."""
+        if self.ping_interval <= 0 or self._ka_thread is not None:
+            return
+
+        def _loop():
+            while not self._ka_stop.is_set():
+                try:
+                    self.keep_alive_ping()
+                    log.info("stt: keep-alive ping — %s stays in VRAM (keep_alive=%s)",
+                             self.model, self.keep_alive)
+                except Exception as e:
+                    log.warning("stt: keep-alive ping failed: %s", e)
+                self._ka_stop.wait(self.ping_interval)
+
+        self._ka_thread = threading.Thread(
+            target=_loop, name="stt-keep-alive", daemon=True)
+        self._ka_thread.start()
+
+    def stop_keep_alive(self):
+        self._ka_stop.set()
+        if self._ka_thread is not None:
+            self._ka_thread.join(timeout=5)
+            self._ka_thread = None

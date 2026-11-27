@@ -274,6 +274,8 @@ class VoiceAssistant:
             from .health import HealthServer
             self.health = HealthServer(h.get("port", 8310), self._health_status)
             self.health.start()
+        if self.stt is not None and hasattr(self.stt, "start_keep_alive"):
+            self.stt.start_keep_alive()   # keep the STT model warm between turns
         if self.tts_piper and self.cfg.get("tts", {}).get("engine") == "piper":
             threading.Thread(target=self.tts_piper.prewarm, daemon=True).start()
         if self.wake.enabled or self.wake._button:
@@ -341,6 +343,8 @@ def main():
         assistant.leds.off()
         if assistant.health:
             assistant.health.stop()
+        if assistant.stt is not None and hasattr(assistant.stt, "stop_keep_alive"):
+            assistant.stt.stop_keep_alive()
         if assistant.tts_piper:
             assistant.tts_piper.close()
         if assistant.tts_openai:

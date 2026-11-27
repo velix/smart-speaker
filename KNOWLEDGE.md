@@ -92,13 +92,13 @@ description: Smart speaker project — ReSpeaker 2-Mic HAT (KS0314, WM8960) on R
   - The full mixer recipe is in docs/pi-setup-from-scratch.md §4. This is the step most likely to be missed on a fresh install.
 
 ## Actual build status (2026-10-25, pre-migration — superseded above)
-- SSH access was established from the Mac: host alias `pi-speaker` (<user>@pi-speaker.local, key `~/.ssh/pi-smart-speaker`, ed25519, password auth also still enabled).
+- SSH access was established from the Mac: host alias `pi-speaker` (<user>@pi-speaker.local, ed25519 key auth).
 - Pi hostname: `rpi-mic`. Raspbian 11 bullseye, 32-bit armv7, kernel 6.1.21-v7+, Python 3.9.2 system.
 - 921 MB RAM, 26 GB free disk. `/opt` was empty. `uv` and `ffmpeg` were not yet installed. git was present.
 - ALSA on rpi-mic: card 0 = bcm2835 Headphones, card 1 = vc4-hdmi, **card 2 = seeed-2mic-voicecard (WM8960)**. config.yaml `audio.card` was set to 2 accordingly.
 - Secrets policy (2026-10-25, standing rule): the repo is PUBLIC. Secrets (OpenWebUI URL, API keys, anything credential-like) are never committed. config.yaml ships with empty `openwebui.base_url`/`api_key`.
 - Secrets reach the daemon via the layered config in `load_config` (assistant.py). A gitignored `config.local.yaml` next to the config overlays it. OPENWEBUI_BASE_URL / OPENWEBUI_API_KEY env vars override both (the systemd unit loads optional /etc/voice-assistant.env). On the Pi the real values live in /opt/voice-assistant/config.local.yaml (untracked) or /etc/voice-assistant.env.
-- Deployment strategy (2026-10-25, changed): develop locally → push to GitHub (public repo **https://github.com/velix/smart-speaker**) → the Pi pulls from GitHub. Manual tar/scp copies are retired. The dev machine pushes via dedicated SSH key `~/.ssh/github-smart-speaker` (ssh config: Host github.com. Verified as user <user>). Pi-side update: `scripts/pi-update.sh` (git pull --ff-only + uv sync + service restart). Pi deploy target: `/opt/voice-assistant` git checkout.
+- Deployment strategy (2026-10-25, changed): develop locally → push to GitHub (public repo **https://github.com/velix/smart-speaker**) → the Pi pulls from GitHub. Manual tar/scp copies are retired. The dev machine pushes via a dedicated SSH key (ssh config: Host github.com. Verified as user <user>). Pi-side update: `scripts/pi-update.sh` (git pull --ff-only + uv sync + service restart). Pi deploy target: `/opt/voice-assistant` git checkout.
 - Observability (2026-10-26): every pipeline step logs a clean INFO line:
   - `turn N started: trigger=button|wake_word|manual`
   - `capture:` (listening, utterance duration/bytes, no-speech)
@@ -211,3 +211,9 @@ From earlier project chats/design docs: Pi Zero WH, 5 V/4 A wall adapter, MT3608
   - `_server_chat` sent no `tool_ids`. The tool schema was never offered on voice turns.
   - Fix: `openwebui.tool_ids` in the Path A payload. `auto` (default) mirrors the chat UI by reading the model's `meta.toolIds` via GET /api/v1/models/model?id=jarvis (cached). An explicit list (ids from GET /api/v1/tools/, MCP as `server:mcp:<id>`) overrides. `[]` sends none.
   - Built-in tools (knowledge etc.) were never affected. `session_id` covers those. 50/50 tests passed.
+- STT timeout incident + guardrails (2026-11-27):
+  - Symptom: a voice turn failed with `httpx.ReadTimeout` after exactly 60 s inside `ollama_stt.transcribe` (POST `/v1/chat/completions` to Ollama on gpu-machine).
+  - Root cause: 33 h of idle turns let `keep_alive: 30m` expire. gemma4:e4b was evicted from VRAM. The STT request triggered a cold load of the 9.6 GB model from NAS CIFS. Skyrim had started on gpu-machine at 13:49 (214% CPU). Cold load + inference exceeded the hardcoded 60 s httpx read timeout. No STT fallback exists, so the turn was lost.
+  - Measurements: a control text request at 13:58 took 50.3 s wall for 18 prompt tokens (load 0.17 s, prompt eval 49.9 s). A 1 s audio clip right after transcribed in 9.3 s. The previous warm turn (2026-11-26 04:14) took 12.3 s for a 386 KB utterance.
+  - Fix (deployed 2026-11-27): `stt.ollama.timeout` is set to 180 s (was hardcoded 60 s). A background ping (`stt.ollama.keep_alive_interval`, default 600 s) sends a bare native `/api/generate` with `model` + `keep_alive` (`done_reason: "load"` on Ollama 0.40.18). The model stays in VRAM between turns.
+  - Known limitation (accepted): other workloads on the GPU box (e.g. games) slow inference. The timeout + ping guard against the cold-load failure mode only. An STT fallback to openwebui remains on the backlog.
