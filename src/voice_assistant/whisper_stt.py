@@ -26,13 +26,18 @@ class WhisperSTT:
             self.prompt = (self.prompt + " " if self.prompt else "") + (
                 "The speaker may use these proper nouns, verbatim: "
                 + ", ".join(hints) + ".")
+        self.hotwords = ", ".join(hints) if hints else ""
+        self.vad_filter = bool(cfg.get("vad_filter", True))
         self.client = httpx.Client(
             base_url=self.base, timeout=httpx.Timeout(self.timeout, connect=5.0))
 
     def transcribe(self, wav_bytes: bytes) -> str:
-        data = {"model": self.model, "language": self.language}
+        data = {"model": self.model, "language": self.language,
+                "vad_filter": "true" if self.vad_filter else "false"}
         if self.prompt:
             data["prompt"] = self.prompt       # initial_prompt on the server
+        if self.hotwords:
+            data["hotwords"] = self.hotwords    # token-level boost for the hints
         files = {"file": ("utterance.wav", wav_bytes, "audio/wav")}
         r = self.client.post("/audio/transcriptions", files=files, data=data)
         if r.status_code != 200:

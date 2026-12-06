@@ -211,6 +211,8 @@ def test_whisper_transcribe_payload():
     assert captured["data"]["model"] == "m"
     assert captured["data"]["language"] == "en"
     assert "fitlen" in captured["data"]["prompt"]        # hints → initial_prompt
+    assert captured["data"]["hotwords"] == "fitlen, Ollama"
+    assert captured["data"]["vad_filter"] == "true"      # server-side VAD on
 
 
 def test_whisper_text_response_and_no_prompt_without_hints():
@@ -232,6 +234,8 @@ def test_whisper_text_response_and_no_prompt_without_hints():
     stt.client = type("C", (), {"post": staticmethod(fake_post)})()
     assert stt.transcribe(b"w") == "plain transcript"    # plain-text fallback
     assert "prompt" not in captured["data"]
+    assert "hotwords" not in captured["data"]
+    assert captured["data"]["vad_filter"] == "true"
 
 
 def test_whisper_error_raises():
