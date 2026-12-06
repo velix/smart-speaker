@@ -1,0 +1,43 @@
+"""STT via an OpenAI-compatible /v1/audio/transcriptions endpoint.
+
+Targets a standalone faster-whisper server (Systran/faster-whisper container)
+running CPU-only — no VRAM use on the Ollama host. The `prompt` form field
+maps to whisper's initial_prompt, which recovers the proper nouns that cost
+accuracy with a bare transcription.
+"""
+import logging
+
+import httpx
+
+log = logging.getLogger(__name__)
+
+
+class WhisperSTT:
+    def __init__(self, cfg):
+        self.base = cfg["base_url"].rstrip("/")
+        self.model = cfg["model"]
+        self.language = cfg.get("language", "en")
+        self.timeout = float(cfg.get("timeout", 60.0))
+        # Domain vocabulary: biases the recognizer toward the user's proper
+        # nouns (hostnames, projects, names) that generic ASR mangles.
+        hints = cfg.get("hints") or []
+        self.prompt = cfg.get("prompt", "")
+        if hints:
+            self.prompt = (self.prompt + " " if self.prompt else "") + (
+                "The speaker may use these proper nouns, verbatim: "
+                + ", ".join(hints) + ".")
+        self.client = httpx.Client(
+            base_url=self.base, timeout=httpx.Timeout(self.timeout, connect=5.0))
+
+    def transcribe(self, wav_bytes: bytes) -> str:
+        data = {"model": self.model, "language": self.language}
+        if self.prompt:
+            data["prompt"] = self.prompt       # initial_prompt on the server
+        files = {"file": ("utterance.wav", wav_bytes, "audio/wav")}
+        r = self.client.post("/audio/transcriptions", files=files, data=data)
+        if r.status_code != 200:
+            raise RuntimeError(f"whisper STT {r.status_code}: {r.text[:200]}")
+        try:
+            return r.json().get("text", "").strip()
+        except ValueError:
+            return r.text.strip()              # response_format=text servers

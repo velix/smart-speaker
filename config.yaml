@@ -52,6 +52,18 @@ stt:
     hints: [fitlen, littlewyse, prox, proxmox, gpu-machine, app_server, unraid,
             Ollama, Kokoro, jarvis, Velisarios, deytes]
     # prompt: "Transcribe this audio. Reply with only the transcript."
+  # CPU-only alternative: standalone faster-whisper server (Systran container,
+  # large-v3-turbo int8, VAD on, beam_size=1) exposing OpenAI-compatible
+  # /v1/audio/transcriptions — no VRAM use on gpu-machine. Switch with the
+  # one-line change engine: "whisper" (A/B first: scripts/stt-ab-test.py compare)
+  whisper:
+    base_url: "http://192.168.2.210:8000/v1"   # faster-whisper container on app_server (CPU)
+    model: "Systran/faster-whisper-large-v3-turbo"
+    language: "en"
+    timeout: 60          # read timeout (s) for STT calls — CPU inference
+    # Same vocabulary hints as ollama above → sent as whisper's initial_prompt.
+    hints: [fitlen, littlewyse, prox, proxmox, gpu-machine, app_server, unraid,
+            Ollama, Kokoro, jarvis, Velisarios, deytes]
 
 vad:
   silence_ms: 600

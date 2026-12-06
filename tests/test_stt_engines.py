@@ -167,3 +167,86 @@ def test_keep_alive_disabled_with_zero_interval():
                      "keep_alive_interval": 0})
     stt.start_keep_alive()
     assert stt._ka_thread is None
+
+
+def test_whisper_engine_selected():
+    from voice_assistant.whisper_stt import WhisperSTT
+    cfg = {"stt": {"engine": "whisper", "whisper": {
+        "base_url": "http://app:8000/v1",
+        "model": "Systran/faster-whisper-large-v3-turbo"}}}
+    stt = VoiceAssistant._make_stt(cfg)
+    assert isinstance(stt, WhisperSTT)
+    assert stt.base == "http://app:8000/v1"
+    assert stt.model == "Systran/faster-whisper-large-v3-turbo"
+    assert stt.client.timeout.read == 60.0      # CPU inference default
+    assert stt.client.timeout.connect == 5.0
+    # no warm GPU model to reuse — reply compression falls back to OpenWebUI chat
+    assert not hasattr(stt, "compress_reply")
+
+
+def test_whisper_transcribe_payload():
+    from voice_assistant.whisper_stt import WhisperSTT
+    stt = WhisperSTT({"base_url": "http://app:8000/v1", "model": "m",
+                      "language": "en", "hints": ["fitlen", "Ollama"]})
+    assert "verbatim: fitlen, Ollama" in stt.prompt
+
+    class FakeResponse:
+        status_code = 200
+        text = '{"text": "turn on fitlen"}'
+        def json(self):
+            return {"text": "turn on fitlen"}
+
+    captured = {}
+    def fake_post(path, files=None, data=None):
+        captured["path"] = path
+        captured["files"] = files
+        captured["data"] = data
+        return FakeResponse()
+
+    stt.client = type("C", (), {"post": staticmethod(fake_post)})()
+    out = stt.transcribe(b"RIFFxxxx")
+    assert out == "turn on fitlen"
+    assert captured["path"] == "/audio/transcriptions"   # under the /v1 base_url
+    assert captured["files"]["file"] == ("utterance.wav", b"RIFFxxxx", "audio/wav")
+    assert captured["data"]["model"] == "m"
+    assert captured["data"]["language"] == "en"
+    assert "fitlen" in captured["data"]["prompt"]        # hints → initial_prompt
+
+
+def test_whisper_text_response_and_no_prompt_without_hints():
+    from voice_assistant.whisper_stt import WhisperSTT
+    stt = WhisperSTT({"base_url": "http://app:8000/v1", "model": "m"})
+    assert stt.prompt == ""
+
+    class FakeResponse:
+        status_code = 200
+        text = "plain transcript"
+        def json(self):
+            raise ValueError("not json")     # response_format=text server
+
+    captured = {}
+    def fake_post(path, files=None, data=None):
+        captured["data"] = data
+        return FakeResponse()
+
+    stt.client = type("C", (), {"post": staticmethod(fake_post)})()
+    assert stt.transcribe(b"w") == "plain transcript"    # plain-text fallback
+    assert "prompt" not in captured["data"]
+
+
+def test_whisper_error_raises():
+    from voice_assistant.whisper_stt import WhisperSTT
+    stt = WhisperSTT({"base_url": "http://app:8000/v1", "model": "m"})
+
+    class FakeResponse:
+        status_code = 500
+        text = "boom"
+
+    stt.client = type("C", (), {"post": staticmethod(
+        lambda path, files=None, data=None: FakeResponse())})()
+    try:
+        stt.transcribe(b"w")
+    except RuntimeError as e:
+        assert "500" in str(e)
+    else:
+        raise AssertionError("expected RuntimeError")

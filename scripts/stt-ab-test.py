@@ -6,10 +6,12 @@ engines over the same audio files and prints/saves a transcript + latency
 comparison. Switching the live daemon between A and B afterwards is a
 one-line config change (stt.engine in config.yaml).
 
-A = openwebui  (current production: whisper on app_server via OpenWebUI)
-B = ollama     (proposed: audio-capable model on gpu-machine via Ollama chat API;
-                voxtral is NOT distributed on Ollama — gemma4:e4b/12b are the
-                audio-capable models, already pulled on gpu-machine)
+A = openwebui  (whisper on app_server via OpenWebUI; included when base_url is set)
+B = ollama     (audio-capable model on gpu-machine via Ollama chat API; included
+                when stt.ollama is configured — voxtral is NOT distributed on
+                Ollama; gemma4:e4b/12b are the audio-capable models)
+C = whisper    (standalone faster-whisper CPU container, included when
+                stt.whisper is configured — the non-GPU replacement candidate)
 
 Usage (on the Pi, from /opt/voice-assistant):
 
@@ -94,20 +96,30 @@ def record(n: int):
     print("now run:  uv run python scripts/stt-ab-test.py compare")
 
 
-def compare(model: str = None):
+def compare(model: str = None, only_files=None):
     from voice_assistant.assistant import load_config
     from voice_assistant.openwebui_client import OpenWebUIClient
     from voice_assistant.ollama_stt import OllamaSTT
+    from voice_assistant.whisper_stt import WhisperSTT
 
     cfg = load_config(str(Path(__file__).resolve().parent.parent / "config.yaml"))
-    b_cfg = dict(cfg["stt"]["ollama"])
-    if model:
-        b_cfg["model"] = model      # e.g. --model gemma4:e4b (audio-capable chat models)
-    engines = {
-        "A openwebui": OpenWebUIClient(cfg["openwebui"]),
-        "B ollama": OllamaSTT(b_cfg),
-    }
+    stt_cfg = cfg.get("stt", {})
+    engines = {}
+    if cfg.get("openwebui", {}).get("base_url"):
+        engines["A openwebui"] = OpenWebUIClient(cfg["openwebui"])
+    if stt_cfg.get("ollama"):
+        b_cfg = dict(stt_cfg["ollama"])
+        if model:
+            b_cfg["model"] = model  # e.g. --model gemma4:e4b (audio-capable chat models)
+        engines["B ollama"] = OllamaSTT(b_cfg)
+    if stt_cfg.get("whisper"):
+        engines["C whisper"] = WhisperSTT(stt_cfg["whisper"])
+    if not engines:
+        sys.exit("no engines configured — need openwebui.base_url or stt.ollama / stt.whisper")
+
     files = sorted(CORPUS.glob("*.wav"))
+    if only_files:
+        files = [f for f in files if f.name in only_files]
     if not files:
         sys.exit(f"no corpus files in {CORPUS} — run the record command first")
 
@@ -125,17 +137,24 @@ def compare(model: str = None):
                 row[name + " err"] = str(e)[:140]
             row[name + " s"] = time.perf_counter() - t0
         rows.append(row)
-        a, b = row["A openwebui"], row["B ollama"]
-        print(f"{f.name}: A={row['A openwebui s']:.2f}s B={row['B ollama s']:.2f}s "
-              f"| A={a!r} | B={b!r}" + (f" (B ERR: {row['B ollama err']})" if not b else ""))
+        parts = " ".join(
+            f"{name}={row[name + ' s']:.2f}s {row[name]!r}"
+            + (f" (ERR: {row[name + ' err']})" if row[name] is None else "")
+            for name in engines)
+        print(f"{f.name}: {parts}")
 
+    cols = ["file"]
+    for name in engines:
+        cols += [f"{name} s", f"{name} transcript", f"{name} error"]
     lines = ["# STT A/B results", "",
              f"Corpus: {len(files)} utterances, {datetime.now().isoformat(timespec='seconds')}", "",
-             "| file | A s | A transcript | B s | B transcript | B error |",
-             "|---|---|---|---|---|---|"]
+             "| " + " | ".join(cols) + " |",
+             "|" + " --- |" * len(cols)]
     for r in rows:
-        lines.append(f"| {r['file']} | {r['A openwebui s']:.2f} | {r['A openwebui'] or ''} "
-                     f"| {r['B ollama s']:.2f} | {r['B ollama'] or ''} | {r['B ollama err']} |")
+        cells = [r["file"]]
+        for name in engines:
+            cells += [f"{r[name + ' s']:.2f}", str(r[name] or ""), r[name + " err"]]
+        lines.append("| " + " | ".join(cells) + " |")
     lines.append("")
     for name in engines:
         ok = [r[name + " s"] for r in rows if r[name]]
@@ -156,13 +175,16 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("record").add_argument("--n", type=int, default=8,
                                           help="number of utterances to record")
-    sub.add_parser("compare").add_argument("--model", default=None,
-                                            help="override the B ollama model (e.g. gemma4:e4b)")
+    cmp = sub.add_parser("compare")
+    cmp.add_argument("--model", default=None,
+                     help="override the B ollama model (e.g. gemma4:e4b)")
+    cmp.add_argument("--files", nargs="+", default=None, metavar="WAV",
+                     help="only these corpus files (e.g. --files u01.wav u02.wav)")
     args = ap.parse_args()
     if args.cmd == "record":
         record(args.n)
     else:
-        compare(args.model)
+        compare(args.model, args.files)
 
 
 if __name__ == "__main__":

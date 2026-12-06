@@ -85,6 +85,9 @@ class VoiceAssistant:
         if engine == "ollama":
             from .ollama_stt import OllamaSTT
             return OllamaSTT(stt_cfg.get("ollama", {}))
+        if engine == "whisper":
+            from .whisper_stt import WhisperSTT
+            return WhisperSTT(stt_cfg.get("whisper", {}))
         if engine != "openwebui":
             raise ValueError(f"unknown stt.engine: {engine}")
         return None
@@ -143,7 +146,8 @@ class VoiceAssistant:
             max_words = self.cfg.get("server", {}).get("max_reply_words", 0)
             if max_words and len(reply.split()) > max_words:
                 try:
-                    short = (self.stt.compress_reply(reply) if self.stt is not None
+                    short = (self.stt.compress_reply(reply)
+                             if self.stt is not None and hasattr(self.stt, "compress_reply")
                              else self.client.chat([
                                  {"role": "user", "content":
                                   "Rewrite this for a voice assistant: at most 2 short "
