@@ -44,8 +44,9 @@ stt:
     keep_alive: "30m"     # keep the model in VRAM between turns — avoids the cold-load hit
     timeout: 180          # read timeout (s) for STT/compress calls; must cover a cold
                           # load under GPU contention (measured >60 s on a busy box)
-    keep_alive_interval: 600   # background ping every 10 min refreshes keep_alive so
-                               # user turns don't pay the cold load; 0 disables
+    keep_alive_interval: 0     # background ping that refreshes keep_alive so user turns
+                               # don't pay the cold load; 0 disables. Disabled: the
+                               # idle pings polluted the ollama logs on gpu-machine.
     # Vocabulary hints: proper nouns gemma4 should recognize verbatim.
     # Add anything the recognizer mangles — hostnames, projects, people.
     hints: [fitlen, littlewyse, prox, proxmox, gpu-machine, app_server, unraid,
