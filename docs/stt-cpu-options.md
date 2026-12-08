@@ -110,7 +110,15 @@ gemma4:e4b reference: 0.32 s warm, 6-of-8. So the speed bar is met and VRAM
 stays small. LAN was renumbered to 192.168.10.0/24 the same day — gpu-machine
 and app_server keep their hostnames; see config.yaml for current endpoints.
 Re-run `scripts/stt-ab-test.py compare` under varying GPU load to characterize
-latency/contention behavior of the GPU setup.
+latency/contention behavior of the GPU setup. Measured 2026-12-06/08 on the
+corpus (8 utterances, all correct both runs):
+
+- GPU mostly free (9 GB free): mean 0.35 s (0.29-0.42 s)
+- GPU busy (92-95 % util, 3.2 GB free, ornith:9b + kokoro resident): mean
+  0.52 s (0.47-0.66 s) — still 8/8, no OOM
+- gemma4:e4b (ollama, 9.6 GB) under the same busy conditions could not load
+  at all (read timeout after minutes) — the whisper setup degrades gracefully
+  where gemma fails hard.
 
 ## Deployment on this homelab (app_server, 2026-12-06)
 
