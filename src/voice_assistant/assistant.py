@@ -148,7 +148,7 @@ class VoiceAssistant:
                 try:
                     short = (self.stt.compress_reply(reply)
                              if self.stt is not None and hasattr(self.stt, "compress_reply")
-                             else self.client.chat([
+                             else self.client.plain_chat([
                                  {"role": "user", "content":
                                   "Rewrite this for a voice assistant: at most 2 short "
                                   "sentences, no markdown. Answer:\n" + reply}]))

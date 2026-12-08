@@ -150,6 +150,27 @@ def test_server_chat_failure_falls_back_to_plain_completion(tmp_path):
     assert captured["plain"]["stream"] is False         # fallback = old plain mode
 
 
+def test_plain_chat_never_touches_the_tool_loop(tmp_path):
+    # reply compression uses plain_chat: must hit /api/chat/completions directly,
+    # even with server_chat enabled — no chat creation, no Path A loop.
+    c = _client(tmp_path / "chat.json")          # server_chat defaults to True
+    captured = {}
+
+    def handler(request):
+        if request.url.path == "/api/chat/completions":
+            captured["plain"] = json.loads(request.read())
+            return httpx.Response(200, json={"choices": [{"message": {"content": "short"}}]})
+        captured.setdefault("other", []).append(request.url.path)
+        return httpx.Response(500, json={"error": "must not be called"})
+
+    c.client = httpx.Client(base_url=c.base, transport=httpx.MockTransport(handler))
+    out = c.plain_chat([{"role": "user", "content": "Rewrite: ..."}])
+    assert out == "short"
+    assert captured["plain"] == {"model": "jarvis", "stream": False,
+                                 "messages": [{"role": "user", "content": "Rewrite: ..."}]}
+    assert captured.get("other", []) == []        # no /api/v1/chats/* calls at all
+
+
 def test_server_chat_disabled_uses_plain_mode(tmp_path):
     c = _client(tmp_path / "chat.json", server_chat=False)
     captured = {}

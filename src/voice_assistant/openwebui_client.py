@@ -100,6 +100,12 @@ class OpenWebUIClient:
                 return self._server_chat(messages)
             except Exception:
                 log.exception("server-side chat failed — falling back to plain completion")
+        return self.plain_chat(messages)
+
+    def plain_chat(self, messages: list) -> str:
+        """Plain completion, no server-side tool loop (Path A). For mechanical
+        calls like reply compression, where tools/RAG are not wanted and the
+        full loop would only add latency (up to server_chat_timeout)."""
         r = self.client.post("/api/chat/completions", json={
             "model": self.model, "messages": messages, "stream": False,
         })
