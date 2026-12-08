@@ -108,6 +108,14 @@ Selected by `stt.engine` in config.yaml:
   replies (`server.max_reply_words`). The compression call uses Ollama's
   native `/api/chat` with `think: false`. The OpenAI-compatible endpoint
   ignores it. Gemma4 otherwise burns 200–600 thinking tokens.
+- `"whisper"` — speaches container (faster-whisper large-v3-turbo, int8) on
+  gpu-machine via CUDA, OpenAI-compatible `/v1/audio/transcriptions`
+  (`stt.whisper.base_url`, host port 8070). Measured 2026-12-06 on the corpus:
+  8/8 correct transcripts, mean 0.49 s, ~1.2 GB VRAM resident (gemma4:e4b warm
+  was 0.32 s / 6-of-8). `stt.whisper.hints` are sent as whisper `prompt`
+  (initial_prompt) and `hotwords`. The model must be present in the
+  container's HF cache (preload with `POST /api/ps/{model}`) and the build
+  requires the model card README in the cache — see docs/stt-cpu-options.md.
 - `"openwebui"` — server-side Whisper (fallback — ~1.9 s with `base`).
 
 ## LLM (OpenWebUI server-side chat)
