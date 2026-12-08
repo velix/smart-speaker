@@ -303,6 +303,28 @@ Caveats, from this homelab's own incident history:
 - Quick README fix without the slow registry listing:
   `docker exec speaches-stt sh -c 'S=$(ls -d /home/ubuntu/.cache/huggingface/hub/models--deepdml--faster-whisper-large-v3-turbo-ct2/snapshots/*/); curl -sL https://huggingface.co/deepdml/faster-whisper-large-v3-turbo-ct2/raw/main/README.md -o "$S/README.md"'`
 
+## Reply compression via resident ornith:9b (2026-12-08)
+
+With `stt.engine: "whisper"` there is no warm LLM STT model to also compress
+over-budget replies, so `stt.whisper.compress` points at the always-resident
+`ornith:9b` on gpu-machine's ollama (native `/api/chat`, `think:false`,
+`keep_alive:-1`, `num_predict: 256`, `stop: <|im_end|>`).
+
+Gotcha (measured 2026-12-08): `options.num_ctx` is an ollama RUNNER option.
+The batch extraction job on the same model uses `num_ctx: 32768`; any other
+client using the ollama default (4096) makes the server tear down and reload
+the whole model per request (`reloading model — reason="runner options
+changed"`, 7 reloads in 7 min, plus aborted loads). The compress path must
+send the same `num_ctx: 32768`. Sampling options (num_predict, stop, seed,
+temperature) are per-request and do not trigger reloads. Never set
+`temperature: 0` on ornith — it repetition-loops to the output cap; the
+Modelfile default 0.6 stops cleanly.
+
+Measured on the Pi (production `_make_stt` path): correct 1-2-sentence
+compression, 31.6 s while the GPU was 93% busy with the extraction job
+(queued behind it on the single runner — no reload), vs 68-109 s before the
+num_ctx fix (reload thrash). Idle-GPU single calls are a few seconds.
+
 ## Sources
 
 - github.com/speaches-ai/speaches (pushed_at, releases, README, docs/installation.md, docs/openapi.json, compose.cpu.yaml)
