@@ -37,7 +37,9 @@ wake_word:
   threshold: 0.9
 
 stt:
-  engine: "ollama"      # A/B validated 2026-11-01: gemma4:e4b 0.32s/6-of-8 vs whisper-base 1.91s/5-of-8
+  engine: "whisper"     # speaches on gpu-machine (faster-whisper large-v3-turbo int8, CUDA):
+                        # 0.35-0.52 s mean, 8/8 on corpus 2026-12-06/08; ~1.2 GB VRAM.
+                        # Previous: ollama gemma4:e4b 0.32s warm / 6-of-8 (2026-11-01), 9.6 GB VRAM
   ollama:
     base_url: "http://192.168.10.239:11434/v1"
     model: "gemma4:e4b"   # audio-capable chat model, already on gpu-machine; warm ~0.3s, cold load ~43s

@@ -91,7 +91,7 @@ Env vars win over the local file. The local file wins over config.yaml.
 
 Selected by `stt.engine` in config.yaml:
 
-- `"ollama"` (**current**) — any audio-capable Ollama chat model via the
+- `"ollama"` — any audio-capable Ollama chat model via the
   OpenAI-compatible `/v1/chat/completions` with an `input_audio` part
   (`gemma4:e4b`: warm ~0.3 s, better accuracy than whisper-base in the A/B
   test). Because the transcriber is an LLM, `stt.ollama.hints` biases it
@@ -108,7 +108,7 @@ Selected by `stt.engine` in config.yaml:
   replies (`server.max_reply_words`). The compression call uses Ollama's
   native `/api/chat` with `think: false`. The OpenAI-compatible endpoint
   ignores it. Gemma4 otherwise burns 200–600 thinking tokens.
-- `"whisper"` — speaches container (faster-whisper large-v3-turbo, int8) on
+- `"whisper"` (**current** since 2026-12-08) — speaches container (faster-whisper large-v3-turbo, int8) on
   gpu-machine via CUDA, OpenAI-compatible `/v1/audio/transcriptions`
   (`stt.whisper.base_url`, host port 8070). Measured 2026-12-06 on the corpus:
   8/8 correct transcripts, mean 0.49 s, ~1.2 GB VRAM resident (gemma4:e4b warm
