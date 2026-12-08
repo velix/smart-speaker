@@ -71,6 +71,26 @@ stt:
     # (prompt) and hotwords.
     hints: [fitlen, littlewyse, prox, proxmox, gpu-machine, app_server, unraid,
             Ollama, Kokoro, jarvis, Velisarios, deytes]
+    # Over-budget reply compression (server.max_reply_words): reuse the
+    # always-resident ollama text model on gpu-machine instead of OpenWebUI —
+    # warm, fast, no extra VRAM. Without this block, compression falls back to
+    # a plain OpenWebUI completion.
+    compress:
+      base_url: "http://192.168.10.239:11434/v1"
+      model: "ornith:9b"
+      keep_alive: -1       # match server OLLAMA_KEEP_ALIVE=-1 — the model never unloads
+      timeout: 120
+      # num_ctx is a RUNNER option and must match every other ornith:9b client
+      # on gpu-machine (32768) — otherwise ollama reloads the whole model on
+      # each request ("runner options changed" in the journal; measured 7
+      # reloads in 7 min while a batch job used the same model). num_predict
+      # and stop are per-request sampling options; they do not trigger reloads.
+      # Never set temperature 0 on ornith — it repetition-loops to the output
+      # cap; the Modelfile default (0.6) stops cleanly on <|im_end|>.
+      options:
+        num_ctx: 32768
+        num_predict: 256   # compression output is 1-2 sentences; hard output cap
+        stop: ["<|im_end|>"]
 
 vad:
   silence_ms: 600

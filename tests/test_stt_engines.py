@@ -59,7 +59,8 @@ def test_vocabulary_hints_in_prompt():
 
 
 def test_compress_reply_payload():
-    stt = OllamaSTT({"base_url": "http://gpu:11434/v1", "model": "gemma4:e4b"})
+    stt = OllamaSTT({"base_url": "http://gpu:11434/v1", "model": "gemma4:e4b",
+                     "keep_alive": -1, "options": {"num_ctx": 32768, "num_predict": 256}})
 
     class FakeResponse:
         status_code = 200
@@ -79,6 +80,10 @@ def test_compress_reply_payload():
     assert captured["path"].startswith("http://gpu:11434")
     assert captured["payload"]["think"] is False
     assert captured["payload"]["model"] == "gemma4:e4b"
+    assert captured["payload"]["keep_alive"] == -1
+    # runner options (num_ctx) forwarded so the server does not reload the
+    # model when another client uses different options
+    assert captured["payload"]["options"] == {"num_ctx": 32768, "num_predict": 256}
     assert "voice assistant" in captured["payload"]["messages"][0]["content"]
 
 
@@ -236,6 +241,27 @@ def test_whisper_text_response_and_no_prompt_without_hints():
     assert "prompt" not in captured["data"]
     assert "hotwords" not in captured["data"]
     assert captured["data"]["vad_filter"] == "true"
+
+
+def test_whisper_engine_with_ollama_compressor():
+    from voice_assistant.whisper_stt import WhisperSTT
+    cfg = {"stt": {"engine": "whisper", "whisper": {
+        "base_url": "http://app:8070/v1", "model": "m",
+        "compress": {"base_url": "http://gpu:11434/v1", "model": "ornith:9b",
+                     "options": {"num_ctx": 32768}}}}}
+    stt = VoiceAssistant._make_stt(cfg)
+    assert isinstance(stt, WhisperSTT)
+    assert hasattr(stt, "compress_reply")               # wired to the ollama model
+    assert stt.compress_reply.__self__.model == "ornith:9b"
+    assert stt.compress_reply.__self__.base == "http://gpu:11434/v1"
+    assert stt.compress_reply.__self__.options == {"num_ctx": 32768}
+
+
+def test_whisper_engine_without_compressor_has_no_compress_reply():
+    cfg = {"stt": {"engine": "whisper", "whisper": {
+        "base_url": "http://app:8070/v1", "model": "m"}}}
+    stt = VoiceAssistant._make_stt(cfg)
+    assert not hasattr(stt, "compress_reply")           # falls back to plain OpenWebUI chat
 
 
 def test_whisper_error_raises():

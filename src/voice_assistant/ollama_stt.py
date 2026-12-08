@@ -25,6 +25,13 @@ class OllamaSTT:
             self.prompt += (" The speaker may use these proper nouns, verbatim: "
                             + ", ".join(hints) + ".")
         self.keep_alive = cfg.get("keep_alive", "30m")
+        # Per-request options forwarded to the native /api/chat compress call.
+        # NOTE: num_ctx is a RUNNER option — it must match every other client
+        # of the same model on the server, else ollama tears down and reloads
+        # the model per request ("runner options changed" in the journal).
+        # Sampling options (num_predict, stop, seed, temperature) are
+        # per-request and do not trigger reloads.
+        self.options = cfg.get("options") or {}
         # Read timeout must cover a COLD model load under GPU contention —
         # measured >60 s on a busy gpu-machine, which turned the old 60 s
         # default into httpx.ReadTimeout mid-turn.
@@ -71,6 +78,7 @@ class OllamaSTT:
             "think": False,
             "keep_alive": self.keep_alive,
             "stream": False,
+            "options": self.options,
             "messages": [{
                 "role": "user",
                 "content": ("Rewrite this answer for a voice assistant. At most 2 "
