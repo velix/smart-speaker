@@ -39,7 +39,7 @@ wake_word:
 stt:
   engine: "ollama"      # A/B validated 2026-11-01: gemma4:e4b 0.32s/6-of-8 vs whisper-base 1.91s/5-of-8
   ollama:
-    base_url: "http://192.168.2.139:11434/v1"
+    base_url: "http://192.168.10.239:11434/v1"
     model: "gemma4:e4b"   # audio-capable chat model, already on gpu-machine; warm ~0.3s, cold load ~43s
     keep_alive: "30m"     # keep the model in VRAM between turns — avoids the cold-load hit
     timeout: 180          # read timeout (s) for STT/compress calls; must cover a cold
@@ -52,16 +52,19 @@ stt:
     hints: [fitlen, littlewyse, prox, proxmox, gpu-machine, app_server, unraid,
             Ollama, Kokoro, jarvis, Velisarios, deytes]
     # prompt: "Transcribe this audio. Reply with only the transcript."
-  # CPU-only alternative: standalone faster-whisper server (Systran container,
-  # large-v3-turbo int8, VAD on, beam_size=1) exposing OpenAI-compatible
-  # /v1/audio/transcriptions — no VRAM use on gpu-machine. Switch with the
-  # one-line change engine: "whisper" (A/B first: scripts/stt-ab-test.py compare)
+  # speaches container (faster-whisper large-v3-turbo int8, CUDA) on gpu-machine,
+  # exposing OpenAI-compatible /v1/audio/transcriptions. Measured 2026-12-06:
+  # 8/8 correct transcripts, mean 0.49 s (gemma4:e4b warm was 0.32 s / 6-of-8),
+  # ~1.2 GB VRAM resident. Switch with the one-line change engine: "whisper"
+  # (A/B: scripts/stt-ab-test.py compare; details in docs/stt-cpu-options.md)
   whisper:
-    base_url: "http://192.168.2.210:8070/v1"   # faster-whisper container on app_server (CPU; 8000 is Portainer)
-    model: "Systran/faster-whisper-large-v3-turbo"
+    base_url: "http://192.168.10.239:8070/v1"   # speaches on gpu-machine, GPU, host port 8070 (8000 is Portainer there)
+    # Official Systran/...-large-v3-turbo repo went gated (401) 2026-12; using a
+    # public community CT2 conversion; int8 via the container's compute_type.
+    model: "deepdml/faster-whisper-large-v3-turbo-ct2"
     language: "en"
-    timeout: 60          # read timeout (s) for STT calls — CPU inference
-    vad_filter: true     # server-side VAD trims silence around the utterance
+    timeout: 60          # read timeout (s) for STT calls
+    vad_filter: true     # sent along; speaches ignores it (VAD is built in server-side)
     # Same vocabulary hints as ollama above → sent as whisper's initial_prompt
     # (prompt) and hotwords.
     hints: [fitlen, littlewyse, prox, proxmox, gpu-machine, app_server, unraid,
@@ -79,7 +82,7 @@ tts:
   engine: "openai"         # A/B validated 2026-11-01: Kokoro GPU ~0.95s first-audio + clearly better voice; piper = fallback
   fallback: "piper"         # used if the primary engine fails
   openai:
-    base_url: "http://192.168.2.139:8880/v1"   # Kokoro-FastAPI on gpu-machine (deployed as stack, definition in appdata)
+    base_url: "http://192.168.10.239:8880/v1"   # Kokoro-FastAPI on gpu-machine (deployed as stack, definition in appdata)
     model: "kokoro"
     voice: "af_heart"
     sample_rate: 24000
