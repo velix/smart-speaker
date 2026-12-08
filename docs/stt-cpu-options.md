@@ -119,6 +119,10 @@ corpus (8 utterances, all correct both runs):
 - gemma4:e4b (ollama, 9.6 GB) under the same busy conditions could not load
   at all (read timeout after minutes) — the whisper setup degrades gracefully
   where gemma fails hard.
+- With ornith:9b kept resident on the GPU (5.6 GB VRAM, as intended for
+  graphify) and the GPU at 88-98 % util: two corpus runs, 8/8 correct both,
+  mean 0.53 s and 0.48 s (max 0.66 s), no OOM, VRAM stable (speaches holds
+  ~1.2 GB, ornith untouched). Coexistence confirmed.
 
 ## Deployment on this homelab (app_server, 2026-12-06)
 
