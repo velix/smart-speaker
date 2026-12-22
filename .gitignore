@@ -12,7 +12,8 @@ build/
 /tmp/
 *.wav
 *.mp3
-stt-corpus/
+stt-corpus/*.wav
+stt-corpus/*.tar.gz
 
 # macOS
 .DS_Store
@@ -20,4 +21,4 @@ stt-corpus/
 # local secrets — keep a config.example.yaml instead
 config.local.yaml
 .speaker-chat.json
-tts-corpus/
+tts-corpus/*.wav
