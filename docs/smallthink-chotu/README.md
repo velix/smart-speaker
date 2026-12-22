@@ -27,9 +27,10 @@ zero runtime network dependency, no HF Hub calls, no cache mount needed.
 Or manually:
 
 ```bash
-ssh smallthink "mkdir -p /mnt/cifs/appdata/stacks/chotu-tts /srv/chotu-tts/src /srv/chotu-tts/hf-cache"
+ssh smallthink "mkdir -p /mnt/cifs/appdata/stacks/chotu-tts"
+ssh smallthink "sudo mkdir -p /srv/chotu-tts/src && sudo chown -R \$USER:\$USER /srv/chotu-tts"
 scp compose.yml smallthink:/mnt/cifs/appdata/stacks/chotu-tts/
-scp Dockerfile server.py smallthink:/srv/chotu-tts/src/
+scp Dockerfile server.py predownload.py smallthink:/srv/chotu-tts/src/
 ssh smallthink "cd /mnt/cifs/appdata/stacks/chotu-tts && docker compose up -d --build"
 ```
 
@@ -51,4 +52,3 @@ curl -s http://smallthink:8881/v1/audio/speech \
 - Healthcheck via python urllib (no curl dependency in the image)
 - HF model files baked into the image at build time (predownload.py)
 - `HF_HUB_OFFLINE=1` at runtime — no network calls, no cache mount
-- Healthcheck via python urllib (no curl dependency in the image)
