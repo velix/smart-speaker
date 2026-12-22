@@ -146,16 +146,18 @@ class OpenWebUIClient:
         }
         r = self.client.post("/api/chat/completions", json=payload)
         r.raise_for_status()
+        # OpenWebUI 0.14.3: POST returns immediately with run_ids — the
+        # response is generated as a background task. Poll the chat record
+        # and wait for the assistant message's `done` field to become true.
+        # (The old /api/tasks/chat/{id} endpoint was removed in 0.14.x.)
         deadline = time.time() + self.server_chat_timeout
         while time.time() < deadline:
-            t = self.client.get(f"/api/tasks/chat/{chat_id}")
-            t.raise_for_status()
-            if not t.json().get("task_ids"):
+            c = self.client.get(f"/api/v1/chats/{chat_id}")
+            c.raise_for_status()
+            msg = c.json()["chat"]["history"]["messages"].get(assistant_id, {})
+            if msg.get("done"):
                 break
             time.sleep(0.4)
-        c = self.client.get(f"/api/v1/chats/{chat_id}")
-        c.raise_for_status()
-        msg = c.json()["chat"]["history"]["messages"].get(assistant_id, {})
         content = (msg.get("content") or "").strip()
         if not content:
             # No text but a pending ask_user call: the model wants a
