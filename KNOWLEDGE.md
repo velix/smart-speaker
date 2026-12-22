@@ -5,15 +5,21 @@ description: Smart speaker project — ReSpeaker 2-Mic HAT (KS0314, WM8960) on R
 
 # Smart Speaker project
 
-## Actual build status (as of 2026-12-22 — CHOTU-TTS DUAL DEPLOYMENT WIRED)
+## Actual build status (as of 2026-12-22 — CHOTU-TTS A/B RESULTS: LATENCY WON, LISTENING PENDING)
 - **Kokoro-TTS is a no-go (2026-12-22):** the GPU box (RTX 4070 12GB) has only ~337MB VRAM free. The `strata-inkling` workload holds 9.3GB, Ollama llama-server holds 1.4GB. Kokoro needs ~1-2GB VRAM; its container has been exited for 8 days.
-- **Chotu-TTS v0.3 dual deployment wired (2026-12-22):**
-  - **Pi 3B (primary):** in-process `ChotuTTSEngine` (`src/voice_assistant/chotu_tts.py`), ONNX/CPU, sub-1MB model, no network dependency. onnxruntime already installed for openwakeword. New engine dispatch: `tts.engine: "chotu"`.
-  - **smallthink (remote):** x86_64, 4 cores, 14GB RAM, Ubuntu 26.04. HTTP server on :8881, OpenAI-compatible. A/B comparison + manual override via `tts.engine: "openai"`.
-  - **piper (fallback):** local, always works.
-  - Config: `tts.engine: "chotu"`, `tts.fallback: "piper"`. Kokoro config commented out.
-  - A/B harness: `scripts/tts-ab-test-chotu.py` (piper vs chotu-local vs chotu-remote vs Kokoro reference). Deploy doc: `docs/chotu-tts-deploy.md`.
-  - **Pending:** `uv add "chotu-tts[onnx]"` on the Pi, deploy server on smallthink, run A/B. **Open question: voice quality vs Kokoro** (Kokoro was "clearly better than piper" in blind listening 2026-11-01). Secondary: Pi vs smallthink latency gap.
+- **Chotu-TTS v0.3 A/B latency results (2026-12-22, 5 samples, all warm):**
+
+  | Engine | First-chunk | Total | vs Kokoro ref |
+  |---|---|---|---|
+  | piper (Pi) | 2.75s | 3.15s | — |
+  | **chotu-local (Pi in-process)** | **0.19s** | **0.90s** | **5x faster first-chunk than Kokoro (0.95s)** |
+  | chotu-remote (smallthink HTTP) | 0.21s | 0.98s | 4.5x faster first-chunk |
+
+  - Pi in-process beats smallthink remote (no HTTP overhead). Network hop costs only ~0.02s.
+  - Pi 3B RTF ~0.20 (~5x real-time). Model load ~16s one-time (prewarm at boot).
+  - chotu-tts API (v0.3.1): `OnnxBackend(model_path, vocab_path)`, `.stream(text, voice=<name>, voice_path=<path>)` → float32 numpy chunks. Discovered by inspection — not `ChotuTTS()` as initially assumed.
+  - smallthink deployment: `docs/smallthink-chotu/` (compose.yml + Dockerfile + server.py + deploy.sh). Container `chotu-tts` on port 8881, healthy.
+  - **PENDING: blind listening test** (`tts-ab-test-chotu.py play` on the Pi). WAVs in `tts-corpus/`. Key question: does Chotu voice quality match Kokoro's? Results file: `tts-corpus/results-chotu-ab-20261222.md`.
 
 ## Actual build status (as of 2026-10-26 — POST 64-BIT MIGRATION)
 - **rpi-mic is now Raspberry Pi OS trixie (Debian 13), 64-bit aarch64, kernel 6.18.50+rpt-rpi-v8.** The IP is the same: pi-speaker.local. The SSH alias pi-speaker works (host key changed after reimage). Passwordless sudo is enabled for <user>. Power is clean on fresh boot (get_throttled=0x0).
