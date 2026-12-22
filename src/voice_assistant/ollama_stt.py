@@ -86,10 +86,10 @@ class OllamaSTT:
         api_style="openai": Uses /v1/chat/completions — for Strata engine and
         other OpenAI-compatible servers. No think/keep_alive/options fields.
         """
-        prompt = ("Summarize this answer for a voice assistant. At most 3 short "
-                  "sentences. Preserve all key facts and names. Do not add any "
-                  "information that is not in the original. No lists, no markdown. "
-                  "Answer:\n" + reply)
+        prompt = ("Summarize this answer for a voice assistant. Keep all key facts, "
+                  "names, and numbers. Aim for roughly half the original length. "
+                  "Do not add any information that is not in the original. "
+                  "No lists, no markdown, no bullet points. Answer:\n" + reply)
 
         if self.api_style == "openai":
             r = self.client.post("/chat/completions", json={
