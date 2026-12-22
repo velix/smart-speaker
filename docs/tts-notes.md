@@ -58,49 +58,33 @@ dropped support for script-based datasets
 against OpenWebUI's main branch on GitHub (still present as of 2026-10-26).
 Upgrading to 0.12.x does not fix it.
 
-## Current setup (chosen 2026-11-01, under revision 2026-12-22)
+## Current setup (PRODUCTION — Chotu-TTS v0.3, since 2026-12-22)
 
-TTS is **Kokoro-FastAPI on the GPU box** (`tts.engine: "openai"` in
-config.yaml. Deployment is in `docs/kokoro-tts-deploy.md`). The voice was
-judged clearly better than piper in blind listening. First audio is ~0.16 s
-with the client-side sentence pipeline. **Local piper on the Pi is the
-automatic fallback** (`tts.fallback: "piper"`). The speaker keeps talking when
-the GPU box or the network is down.
+TTS is **Chotu-TTS v0.3 in-process on the Pi** (`tts.engine: "chotu"` in
+config.yaml). Sub-1MB ONNX model, CPU-only, zero network dependency.
 
-### Kokoro no longer fits (2026-12-22)
+- **First-chunk latency**: 0.19s mean (A/B, 5 samples) — 5x faster than
+  Kokoro's 0.95s reference, 14x faster than piper's 2.75s.
+- **CPU contention**: 0.078s idle → 0.150s with 3/4 cores busy. Graceful
+  degradation; realistic voice-turn scenario ~0.08-0.13s.
+- **Fallback**: local piper (`tts.fallback: "piper"`) — always works.
+- **Remote override**: smallthink:8881 (`tts.engine: "openai"`) — warm
+  fallback unaffected by Pi CPU load. Model baked into Docker image.
+- **Offline**: `HF_HUB_OFFLINE=1` in systemd env — no HF Hub calls at runtime.
 
-The GPU box (RTX 4070 12GB) now has only ~337MB VRAM free — the
-`strata-inkling` workload holds 9.3GB and Ollama holds 1.4GB. Kokoro needs
-~1-2GB VRAM and its container has been exited for 8 days. **Kokoro is a no-go
-in the current GPU setup.**
+Deployment: `docs/chotu-tts-deploy.md` (Pi + smallthink).
+smallthink compose: `docs/smallthink-chotu/`.
+A/B harness: `scripts/tts-ab-test-chotu.py`.
+Results: `tts-corpus/results-chotu-ab-20261222.md`,
+`tts-corpus/results-chotu-contention-20261222.md`.
 
-### Chotu-TTS v0.3 — dual deployment wired (2026-12-22)
+### Historical: Kokoro-FastAPI (2026-11-01 — 2026-12-22, retired)
 
-[Chotu-TTS v0.3](https://huggingface.co/KingNish/Chotu-TTS-v0.3) is a sub-1MB
-streaming neural TTS that runs on **CPU** (ONNX backend). VRAM pressure is
-irrelevant. Deployed as **dual topology**:
-
-- **Pi 3B (primary)**: in-process via `ChotuTTSEngine` (`src/voice_assistant/chotu_tts.py`).
-  No network dependency. onnxruntime already installed for openwakeword.
-- **smallthink (remote)**: x86_64 4-core, 14GB RAM, Ubuntu 26.04. HTTP server
-  on port 8881, OpenAI-compatible. Used for A/B comparison and manual override.
-- **piper (fallback)**: local, always works.
-
-Key specs: 792,489 parameters, <1MB, claimed ~125x real-time / ~5ms TTFA (x86),
-24kHz, 8 voices, Apache 2.0. Pi 3B estimate: ~12-25x real-time (Cortex-A53 is
-~5-10x slower than x86 single-threaded).
-
-Engine dispatch: `tts.engine: "chotu"` (new), falls back to `"piper"`.
-Remote override: `tts.engine: "openai"` pointing at smallthink:8881.
-
-Deployment doc: `docs/chotu-tts-deploy.md`. A/B harness:
-`scripts/tts-ab-test-chotu.py` (piper vs chotu-local vs chotu-remote vs
-historical Kokoro reference).
-
-**Open question**: voice quality vs Kokoro. Kokoro was "clearly better than
-piper" in blind listening. Chotu-TTS quality is untested — this is the primary
-A/B question. Secondary: Pi vs smallthink latency gap (is the network hop
-worth it?).
+Kokoro was the production engine from 2026-11-01 until 2026-12-22, when the
+gpu-machine's VRAM filled up (RTX 4070 12GB, ~337MB free — `strata-inkling`
+holds 9.3GB). Kokoro needed 1-2GB VRAM. Its container was exited and the
+config commented out. Deployment doc kept for reference:
+`docs/kokoro-tts-deploy.md`.
 
 The OpenWebUI TTS path remains a config option (`tts.engine: "openwebui"`). It
 needs a working server-side engine (see above for why the built-in one is

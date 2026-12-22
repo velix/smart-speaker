@@ -11,6 +11,9 @@ ExecStart=/opt/voice-assistant/.venv/bin/voice-assistant
 Restart=on-failure
 RestartSec=5
 Environment=PYTHONUNBUFFERED=1
+# Chotu-TTS model files are cached on first run. Offline mode prevents
+# huggingface_hub from making HEAD requests on every startup.
+Environment=HF_HUB_OFFLINE=1
 # Secrets live outside the repo; optional env file (create on the Pi):
 #   /etc/voice-assistant.env with OPENWEBUI_BASE_URL=... and OPENWEBUI_API_KEY=...
 EnvironmentFile=-/etc/voice-assistant.env

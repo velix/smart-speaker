@@ -101,27 +101,22 @@ button:
   enabled: true      # GPIO17 push-to-talk fallback / barge-in
 
 tts:
-  engine: "chotu"           # Chotu-TTS v0.3 in-process on the Pi (2026-12-22).
-                            # Sub-1MB, CPU-only, no VRAM. Kokoro no longer fits
-                            # on gpu-machine (RTX 4070, ~337MB free).
+  engine: "chotu"           # Chotu-TTS v0.3 in-process on the Pi — PRODUCTION (2026-12-22).
+                            # A/B validated: 0.19s first-chunk (5x faster than Kokoro's 0.95s),
+                            # 0.078s idle / 0.15s under full CPU contention.
+                            # Sub-1MB, CPU-only, no VRAM, no network dependency.
   fallback: "piper"         # local piper — always works, no network
   chotu:
-    # In-process Chotu-TTS on the Pi (primary). Model auto-downloads from HF
-    # on first use. Deploy: docs/chotu-tts-deploy.md
     voice: "af_bella"
     model: "int8_mm"        # ONNX INT8 model variant
   openai:
-    # Remote Chotu-TTS server on smallthink (A/B comparison + manual override).
+    # Remote Chotu-TTS server on smallthink (warm fallback / manual override).
     # Switch with: tts.engine: "openai"
+    # Unaffected by Pi CPU contention. Model baked into Docker image.
     base_url: "http://smallthink:8881/v1"
     model: "chotu"
     voice: "af_bella"
     sample_rate: 24000
-  # Legacy Kokoro config — kept for reference, container is exited (no VRAM).
-  # base_url: "http://192.168.10.239:8880/v1"
-  # model: "kokoro"
-  # voice: "af_heart"
-  # sample_rate: 24000
   piper:
     voice: "/opt/piper/voices/en_US-lessac-low.onnx"  # engine = piper-tts wheel (aarch64)
 
