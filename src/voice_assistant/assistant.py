@@ -66,6 +66,7 @@ class VoiceAssistant:
         self.health = None
         self.tts_piper = None
         self.tts_openai = None
+        self.tts_chotu = None
         convert = lambda pcm, rate, ch: AudioIO._convert_pcm(pcm, rate, ch, self.audio.rate)
         if cfg.get("tts", {}).get("piper", {}).get("voice"):
             from .piper_engine import PiperEngine
@@ -73,6 +74,9 @@ class VoiceAssistant:
         if cfg.get("tts", {}).get("openai", {}).get("base_url"):
             from .openai_tts import OpenAITTS
             self.tts_openai = OpenAITTS(cfg["tts"]["openai"], convert)
+        if cfg.get("tts", {}).get("chotu"):
+            from .chotu_tts import ChotuTTSEngine
+            self.tts_chotu = ChotuTTSEngine(cfg["tts"]["chotu"], convert)
 
     # ---------- STT ----------
 
@@ -194,6 +198,8 @@ class VoiceAssistant:
                     self.tts_piper.stop()   # kill resident synthesis mid-stream
                 if self.tts_openai:
                     self.tts_openai.stop()  # abandon the in-flight sentence stream
+                if self.tts_chotu:
+                    self.tts_chotu.stop()   # abandon local chotu synthesis
             time.sleep(0.05)
         log.info("playback: done — turn %d complete", self._turn_count)
         self.leds.off()
@@ -214,6 +220,10 @@ class VoiceAssistant:
             if self.tts_openai is None:
                 raise RuntimeError("openai tts not configured")
             yield from self.tts_openai.chunks(text)
+        elif engine == "chotu":
+            if self.tts_chotu is None:
+                raise RuntimeError("chotu tts not configured")
+            yield from self.tts_chotu.chunks(text)
         elif engine == "openwebui":
             yield self._server_tts_pcm(text)
         else:
@@ -289,6 +299,8 @@ class VoiceAssistant:
             self.stt.start_keep_alive()   # keep the STT model warm between turns
         if self.tts_piper and self.cfg.get("tts", {}).get("engine") == "piper":
             threading.Thread(target=self.tts_piper.prewarm, daemon=True).start()
+        if self.tts_chotu and self.cfg.get("tts", {}).get("engine") == "chotu":
+            threading.Thread(target=self.tts_chotu.prewarm, daemon=True).start()
         if self.wake.enabled or self.wake._button:
             while True:
                 if self.wake.detected():
@@ -360,6 +372,8 @@ def main():
             assistant.tts_piper.close()
         if assistant.tts_openai:
             assistant.tts_openai.close()
+        if assistant.tts_chotu:
+            assistant.tts_chotu.close()
 
 
 if __name__ == "__main__":
