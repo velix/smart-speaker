@@ -39,8 +39,17 @@ class OllamaSTT:
         # Background ping interval (seconds) that refreshes keep_alive so user
         # turns don't pay the cold load; 0 disables the pinger.
         self.ping_interval = float(cfg.get("keep_alive_interval", 600))
+        # API style: "ollama" (native /api/chat) or "openai" (/v1/chat/completions).
+        # Strata engine and other OpenAI-compatible servers use "openai".
+        self.api_style = cfg.get("api_style", "ollama")
+        # API key for servers that require Bearer auth (e.g. Strata engine).
+        self.api_key = cfg.get("api_key", "")
+        headers = {}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
         self.client = httpx.Client(
-            base_url=self.base, timeout=httpx.Timeout(self.timeout, connect=5.0))
+            base_url=self.base, headers=headers,
+            timeout=httpx.Timeout(self.timeout, connect=5.0))
         self._ka_stop = threading.Event()
         self._ka_thread = None
 
@@ -69,9 +78,30 @@ class OllamaSTT:
     def compress_reply(self, reply: str) -> str:
         """Compress an over-long LLM reply for speech. Reuses the (warm)
         STT model — a general chat model that happens to be in VRAM.
-        Uses Ollama's NATIVE /api/chat: the OpenAI-compatible endpoint
-        ignores `think: false`, and gemma4 otherwise randomly spends
-        200-600 thinking tokens (2-7 s) on this rewrite task."""
+
+        api_style="ollama": Uses Ollama's NATIVE /api/chat — the OpenAI-compatible
+        endpoint ignores `think: false`, and gemma4 otherwise randomly spends
+        200-600 thinking tokens (2-7 s) on this rewrite task.
+
+        api_style="openai": Uses /v1/chat/completions — for Strata engine and
+        other OpenAI-compatible servers. No think/keep_alive/options fields.
+        """
+        prompt = ("Rewrite this answer for a voice assistant. At most 2 "
+                  "short sentences, each under 12 words. Keep only the most "
+                  "important fact. No lists, no markdown. Answer:\n" + reply)
+
+        if self.api_style == "openai":
+            r = self.client.post("/chat/completions", json={
+                "model": self.model,
+                "stream": False,
+                "max_tokens": 256,
+                "messages": [{"role": "user", "content": prompt}],
+            })
+            if r.status_code != 200:
+                raise RuntimeError(f"compress {r.status_code}: {r.text[:200]}")
+            return r.json()["choices"][0]["message"]["content"].strip()
+
+        # Ollama native API
         api_root = self.base.removesuffix("/v1")   # native API is NOT under /v1
         r = self.client.post(api_root + "/api/chat", json={
             "model": self.model,
@@ -79,12 +109,7 @@ class OllamaSTT:
             "keep_alive": self.keep_alive,
             "stream": False,
             "options": self.options,
-            "messages": [{
-                "role": "user",
-                "content": ("Rewrite this answer for a voice assistant. At most 2 "
-                            "short sentences, each under 12 words. Keep only the most "
-                            "important fact. No lists, no markdown. Answer:\n" + reply),
-            }],
+            "messages": [{"role": "user", "content": prompt}],
         })
         if r.status_code != 200:
             raise RuntimeError(f"ollama compress {r.status_code}: {r.text[:200]}")
