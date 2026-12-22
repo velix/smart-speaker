@@ -5,15 +5,21 @@ description: Smart speaker project — ReSpeaker 2-Mic HAT (KS0314, WM8960) on R
 
 # Smart Speaker project
 
-## Actual build status (as of 2026-12-22 — CHOTU-TTS IN PRODUCTION)
+## Actual build status (as of 2026-12-22 — CHOTU-TTS + PARAKEET STT IN PRODUCTION)
 - **Chotu-TTS v0.3 is the production TTS engine (2026-12-22).** `tts.engine: "chotu"` live on the Pi.
   - **A/B latency**: 0.19s first-chunk (5x faster than Kokoro's 0.95s), 0.90s total. Piper was 2.75s/3.15s.
-  - **CPU contention**: 0.078s idle → 0.150s with 3/4 cores busy (<2x degradation). Realistic voice-turn: ~0.08-0.13s.
+  - **CPU contention**: 0.078s idle → 0.150s with 3/4 cores busy (<2x degradation).
   - **Zero network dependency**: in-process ONNX inference, model cached on Pi, `HF_HUB_OFFLINE=1` set.
-  - **Fallback chain**: chotu (Pi) → piper (Pi). smallthink:8881 available as manual override (`tts.engine: "openai"`).
-  - **Kokoro retired**: GPU box (RTX 4070) has ~337MB VRAM free; Kokoro needed 1-2GB. Container exited.
-  - **Listening test**: PENDING — WAVs in `tts-corpus/` on the Pi. Run `tts-ab-test-chotu.py play` for blind listening.
-  - Results: `tts-corpus/results-chotu-ab-20261222.md`, `tts-corpus/results-chotu-contention-20261222.md`.
+  - **Fallback chain**: chotu (Pi) → piper (Pi). smallthink:8881 available as manual override.
+- **Parakeet TDT 0.6B v3 is the production STT engine (2026-12-22).** `stt.engine: "whisper"` → smallthink:8070.
+  - **A/B latency**: 0.40s mean (vs 0.49s speakes GPU baseline), 7-8/8 correct on 8-utterance corpus.
+  - **Zero VRAM**: CPU-only on smallthink (Ryzen 3 PRO 2200GE). Eliminates gpu-machine STT dependency entirely.
+  - **Runtime**: onnx-asr 0.13.0, model baked into Docker image, `HF_HUB_OFFLINE=1`.
+  - **Deploy**: `docs/smallthink-parakeet/` (same pattern as smallthink-chotu).
+  - **Results**: `stt-corpus/results-parakeet-ab-20261222.md`.
+  - **gpu-machine fully released**: Strata engine now has all 12GB VRAM. No STT/TTS containers needed there.
+- **Kokoro retired**: GPU box VRAM filled by Strata (~9.3GB). Kokoro needed 1-2GB.
+- **gemma4:e4b retired**: 9.6GB VRAM, never fit alongside Strata.
 
 ## Actual build status (as of 2026-10-26 — POST 64-BIT MIGRATION)
 - **rpi-mic is now Raspberry Pi OS trixie (Debian 13), 64-bit aarch64, kernel 6.18.50+rpt-rpi-v8.** The IP is the same: pi-speaker.local. The SSH alias pi-speaker works (host key changed after reimage). Passwordless sudo is enabled for <user>. Power is clean on fresh boot (get_throttled=0x0).
