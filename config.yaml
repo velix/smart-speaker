@@ -37,9 +37,10 @@ wake_word:
   threshold: 0.9
 
 stt:
-  engine: "whisper"     # speaches on gpu-machine (faster-whisper large-v3-turbo int8, CUDA):
-                        # 0.35-0.52 s mean, 8/8 on corpus 2026-12-06/08; ~1.2 GB VRAM.
-                        # Previous: ollama gemma4:e4b 0.32s warm / 6-of-8 (2026-11-01), 9.6 GB VRAM
+  engine: "whisper"     # Parakeet TDT 0.6B v3 on smallthink (onnx-asr, CPU):
+                        # 0.40s mean, 7-8/8 on corpus 2026-12-22; zero VRAM.
+                        # Previous: speakes on gpu-machine 0.49s / 8-of-8 (2026-12-06), ~1.2 GB VRAM
+                        # Before that: ollama gemma4:e4b 0.32s warm / 6-of-8 (2026-11-01), 9.6 GB VRAM
   ollama:
     base_url: "http://192.168.10.239:11434/v1"
     model: "gemma4:e4b"   # audio-capable chat model, already on gpu-machine; warm ~0.3s, cold load ~43s
@@ -54,21 +55,19 @@ stt:
     hints: [fitlen, littlewyse, prox, proxmox, gpu-machine, app_server, unraid,
             Ollama, Kokoro, jarvis, Velisarios, deytes]
     # prompt: "Transcribe this audio. Reply with only the transcript."
-  # speaches container (faster-whisper large-v3-turbo int8, CUDA) on gpu-machine,
-  # exposing OpenAI-compatible /v1/audio/transcriptions. Measured 2026-12-06:
-  # 8/8 correct transcripts, mean 0.49 s (gemma4:e4b warm was 0.32 s / 6-of-8),
-  # ~1.2 GB VRAM resident. Switch with the one-line change engine: "whisper"
-  # (A/B: scripts/stt-ab-test.py compare; details in docs/stt-cpu-options.md)
+  # Parakeet TDT 0.6B v3 (onnx-asr, CPU) on smallthink, OpenAI-compatible
+  # /v1/audio/transcriptions. A/B 2026-12-22: mean 0.40s, 7-8/8 correct —
+  # FASTER than the previous speakes GPU setup (0.49s, 8/8). Zero VRAM.
+  # Deploy: docs/smallthink-parakeet/. Results: stt-corpus/results-parakeet-ab-20261222.md
   whisper:
-    base_url: "http://192.168.10.239:8070/v1"   # speaches on gpu-machine, GPU, host port 8070 (8000 is Portainer there)
-    # Official Systran/...-large-v3-turbo repo went gated (401) 2026-12; using a
-    # public community CT2 conversion; int8 via the container's compute_type.
-    model: "deepdml/faster-whisper-large-v3-turbo-ct2"
+    base_url: "http://smallthink:8070/v1"   # Parakeet-STT on smallthink (CPU, port 8070)
+    model: "nemo-parakeet-tdt-0.6b-v3"
     language: "en"
     timeout: 60          # read timeout (s) for STT calls
-    vad_filter: true     # sent along; speaches ignores it (VAD is built in server-side)
-    # Same vocabulary hints as ollama above → sent as whisper's initial_prompt
-    # (prompt) and hotwords.
+    vad_filter: true     # sent along; Parakeet server ignores it (no VAD field)
+    # Vocabulary hints — Parakeet has no initial_prompt mechanism like whisper.
+    # The server accepts the fields but does not use them. Kept for when/if
+    # we switch back to a whisper-based engine.
     hints: [fitlen, littlewyse, prox, proxmox, gpu-machine, app_server, unraid,
             Ollama, Kokoro, jarvis, Velisarios, deytes]
     # Over-budget reply compression (server.max_reply_words): reuse the
