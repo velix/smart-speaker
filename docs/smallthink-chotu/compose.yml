@@ -2,9 +2,10 @@
 # Deploy:  cd /mnt/cifs/appdata/stacks/chotu-tts && docker compose up -d --build
 #
 # Build context on LOCAL ext4 (/srv/chotu-tts/src) — CIFS causes symlink
-# issues during pip install (workout-logger pattern). HF model cache on local
-# ext4 (/srv/chotu-tts/hf-cache) — sub-1MB model, but keep it off CIFS per
-# the 2026-11-05 incident rule (live data never on CIFS).
+# issues during pip install (workout-logger pattern).
+#
+# Model files are baked into the image at build time (Dockerfile pre-downloads
+# from HF Hub). No HF cache mount needed — zero runtime network dependency.
 #
 # CPU-only: no GPU needed. Chotu-TTS is sub-1MB ONNX, runs on any x86_64.
 # Port 8881 verified free on smallthink (2026-12-22).
@@ -22,11 +23,9 @@ services:
       - "8881:8881"            # 8881 verified free on smallthink (2026-12-22)
     environment:
       - PYTHONUNBUFFERED=1
-      - HF_HOME=/cache/huggingface
-    volumes:
-      # HF model cache on LOCAL ext4, not CIFS. Bind mount, not named volume:
-      # named volumes are root-owned and the container runs as uid 1000.
-      - /srv/chotu-tts/hf-cache:/cache/huggingface
+      # Offline mode: model files are baked into the image. Prevent any
+      # accidental HF Hub calls at runtime.
+      - HF_HUB_OFFLINE=1
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8881/v1/audio/voices')"]
       interval: 30s

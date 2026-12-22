@@ -11,7 +11,12 @@ the dual Chotu-TTS deployment (Pi = primary, smallthink = remote).
 | `compose.yml` | `/mnt/cifs/appdata/stacks/chotu-tts/compose.yml` | Stack definition (CIFS, follows box conventions) |
 | `Dockerfile` | `/srv/chotu-tts/src/Dockerfile` | Build context (local ext4, avoids CIFS build issues) |
 | `server.py` | `/srv/chotu-tts/src/server.py` | FastAPI app, OpenAI-compatible `/v1/audio/speech` |
+| `predownload.py` | `/srv/chotu-tts/src/predownload.py` | Build-time script: downloads all model files into the image |
 | `deploy.sh` | (run from repo) | One-shot deploy script |
+
+Model files (ONNX model, vocab, all 8 voices) are **baked into the Docker image**
+at build time via `predownload.py`. The container runs with `HF_HUB_OFFLINE=1` —
+zero runtime network dependency, no HF Hub calls, no cache mount needed.
 
 ## Deploy
 
@@ -44,7 +49,6 @@ curl -s http://smallthink:8881/v1/audio/speech \
   local ext4 (`/srv/`) — per workout-logger and budget-debt-app patterns
 - `container_name`, `restart: unless-stopped`, `image: name:latest` with `build:`
 - Healthcheck via python urllib (no curl dependency in the image)
-- HF cache as bind mount on local ext4 (sub-1MB model, but keeps CIFS clean)
-- Port 8881 verified free (2026-12-22)
-- Logging: json-file with rotation (uptime-kuma pattern)
-- Explanatory comments for non-obvious decisions
+- HF model files baked into the image at build time (predownload.py)
+- `HF_HUB_OFFLINE=1` at runtime — no network calls, no cache mount
+- Healthcheck via python urllib (no curl dependency in the image)
