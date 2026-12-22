@@ -1,0 +1,44 @@
+# Parakeet TDT 0.6B v3 — smallthink deployment (STT engine candidate)
+# Deploy:  cd /mnt/cifs/appdata/stacks/parakeet-stt && docker compose up -d --build
+#
+# Build context on LOCAL ext4 (/srv/parakeet-stt/src) — CIFS causes symlink
+# issues during pip install (workout-logger pattern).
+#
+# Model files are baked into the image at build time (Dockerfile pre-downloads
+# from HF Hub via onnx-asr). No HF cache mount needed — zero runtime network
+# dependency. Set HF_HUB_OFFLINE=1 to prevent accidental HF calls.
+#
+# CPU-only: no GPU needed. Parakeet TDT 0.6B runs at ~23-30x realtime on
+# modern x86 CPUs with INT8. Replaces speakes on gpu-machine (which no
+# longer fits in VRAM — Strata engine holds 9.3GB of 12GB).
+#
+# Port 8070 — same port as the old speakes STT on gpu-machine, free on
+# smallthink (verified 2026-12-22).
+# OpenAI-compatible endpoint: POST /v1/audio/transcriptions
+
+services:
+  parakeet-stt:
+    build:
+      context: /srv/parakeet-stt/src
+      dockerfile: Dockerfile
+    image: parakeet-stt:latest
+    container_name: parakeet-stt
+    restart: unless-stopped
+    ports:
+      - "8070:8070"            # 8070 verified free on smallthink (2026-12-22)
+    environment:
+      - PYTHONUNBUFFERED=1
+      # Offline mode: model files are baked into the image. Prevent any
+      # accidental HF Hub calls at runtime.
+      - HF_HUB_OFFLINE=1
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8070/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
