@@ -38,6 +38,16 @@ class OpenWebUIClient:
         # meta.toolIds off the model; a list overrides; [] sends none.
         self.tool_ids_cfg = cfg.get("tool_ids", "auto")
         self._tool_ids = None          # resolved cache for "auto"
+        # Feature flags sent in the chat completion payload. These OVERRIDE
+        # the OpenWebUI admin panel settings for API requests — the daemon
+        # must explicitly enable what it wants. Default: all enabled.
+        features_cfg = cfg.get("features", {})
+        self.features = {
+            "code_interpreter": features_cfg.get("code_interpreter", True),
+            "web_search": features_cfg.get("web_search", True),
+            "image_generation": features_cfg.get("image_generation", True),
+            "memory": features_cfg.get("memory", True),
+        }
         # One persistent chat (kept in the OpenWebUI sidebar for reference);
         # the id survives daemon restarts via this state file.
         self._state_file = cfg.get("chat_state_file", ".speaker-chat.json")
@@ -139,8 +149,7 @@ class OpenWebUIClient:
             **({"tool_ids": tool_ids} if tool_ids else {}),
             "background_tasks": {"title_generation": False, "tags_generation": False,
                                  "follow_up_generation": False},
-            "features": {"code_interpreter": False, "web_search": False,
-                         "image_generation": False, "memory": False},
+            "features": self.features,
             "variables": {"{{CURRENT_DATETIME}}": datetime.now().isoformat(timespec="seconds"),
                          "{{USER_LANGUAGE}}": self.language},
         }

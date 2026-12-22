@@ -22,6 +22,14 @@ openwebui:
   #                    as "server:mcp:<server-id>")
   #   []             — send none
   tool_ids: auto
+  # Feature flags for server-side chat. These OVERRIDE OpenWebUI admin
+  # settings for API requests — the daemon must explicitly enable them.
+  # Default: all true. Set to false to disable a feature on voice turns.
+  features:
+    web_search: true       # built-in web search (requires search backend configured in admin)
+    code_interpreter: true # pyodide code execution
+    image_generation: true # image generation models
+    memory: true           # persistent memory across chats
   language: "en"
 
 audio:
