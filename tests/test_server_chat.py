@@ -8,7 +8,8 @@ from voice_assistant.openwebui_client import OpenWebUIClient
 
 def _client(state_path, **cfg):
     base = {"base_url": "http://owui.test", "api_key": "k", "model": "jarvis",
-            "chat_state_file": str(state_path)}
+            "chat_state_file": str(state_path),
+            "server_chat_timeout": 5}   # fail fast if a mock ever stops setting done
     base.update(cfg)
     return OpenWebUIClient(base)
 
@@ -27,12 +28,11 @@ def _handler(captured, state):
             aid = captured["completion"]["id"]
             return httpx.Response(200, json={"chat": {"history": {
                 "currentId": aid,
-                "messages": {aid: {"id": aid, "content": "The answer."}}}}})
+                "messages": {aid: {"id": aid, "content": "The answer.",
+                                   "done": True}}}}})
         if path == "/api/chat/completions":
             captured["completion"] = json.loads(request.read())
             return httpx.Response(200, json={"status": True, "task_ids": ["t1"]})
-        if path.startswith("/api/tasks/chat/"):
-            return httpx.Response(200, json={"task_ids": []})
         return httpx.Response(404)
     return handler
 
@@ -198,15 +198,13 @@ def _ask_user_handler(captured, output):
             return httpx.Response(200, json={"chat": {"history": {
                 "currentId": aid,
                 "messages": {aid: {"id": aid, "role": "assistant", "content": "",
-                                   "done": False, "output": output}}}}})
+                                   "done": True, "output": output}}}}})
         if path == "/api/chat/completions":
             captured["completion"] = json.loads(request.read())
             if "chat_id" in captured["completion"]:
                 return httpx.Response(200, json={"status": True})
             captured["plain"] = True
             return httpx.Response(200, json={"choices": [{"message": {"content": "plain reply"}}]})
-        if path.startswith("/api/tasks/chat/"):
-            return httpx.Response(200, json={"task_ids": []})
         return httpx.Response(404)
     return handler
 
