@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """A/B harness for TTS engines.
 
-A = piper     (current production: local, on the Pi)
-B = openai    (proposed: OpenAI-compatible endpoint on gpu-machine, e.g.
-              Kokoro-FastAPI on port 8880 — see docs/kokoro-tts-deploy.md)
+A = piper     (local on the Pi, the configured fallback engine)
+B = openai    (OpenAI-compatible endpoint from tts.openai in config.yaml —
+              today the remote Chotu-TTS server on smallthink:8881)
 
 Modes (run on the Pi, from /opt/voice-assistant):
 

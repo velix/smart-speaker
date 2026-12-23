@@ -1,9 +1,10 @@
 """STT via an OpenAI-compatible /v1/audio/transcriptions endpoint.
 
-Targets a standalone faster-whisper server (Systran/faster-whisper container)
-running CPU-only — no VRAM use on the Ollama host. The `prompt` form field
-maps to whisper's initial_prompt, which recovers the proper nouns that cost
-accuracy with a bare transcription.
+Current target: the Parakeet TDT 0.6B v3 server (onnx-asr, CPU) on
+smallthink. A standalone faster-whisper server works the same way. The
+`prompt`/`hotwords` form fields map to whisper's initial_prompt and hotword
+boost, which recover the proper nouns that cost accuracy with a bare
+transcription; the Parakeet server accepts but ignores them.
 """
 import logging
 

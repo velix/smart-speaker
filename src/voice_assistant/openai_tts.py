@@ -1,6 +1,6 @@
 """TTS via any OpenAI-compatible /v1/audio/speech endpoint
-(Kokoro-FastAPI on the gpu-machine today; Speaches or future Ollama
-Phonon-on-Linux would work the same way).
+(remote Chotu-TTS server on smallthink today, as the warm fallback;
+any other OpenAI-compatible endpoint works the same way).
 
 The endpoint synthesizes a WHOLE request before streaming the body, so long
 replies would block first-audio for the full synthesis time. We therefore

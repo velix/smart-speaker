@@ -10,7 +10,7 @@ API (chotu-tts 0.3.1, discovered by inspection on smallthink):
 
 Deployed as the primary TTS engine (2026-12-22) because Kokoro-FastAPI no
 longer fits in GPU VRAM on gpu-machine. smallthink runs a remote Chotu
-server as an A/B comparison target (see docs/chotu-tts-deploy.md).
+server as the warm fallback / manual override (see docs/chotu-tts-deploy.md).
 """
 import logging
 import queue

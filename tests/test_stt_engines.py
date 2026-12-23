@@ -243,18 +243,19 @@ def test_whisper_text_response_and_no_prompt_without_hints():
     assert captured["data"]["vad_filter"] == "true"
 
 
-def test_whisper_engine_with_ollama_compressor():
+def test_whisper_engine_with_strata_compressor():
     from voice_assistant.whisper_stt import WhisperSTT
     cfg = {"stt": {"engine": "whisper", "whisper": {
         "base_url": "http://app:8070/v1", "model": "m",
-        "compress": {"base_url": "http://gpu:11434/v1", "model": "ornith:9b",
-                     "options": {"num_ctx": 32768}}}}}
+        "compress": {"base_url": "http://gpu:8090/v1",
+                     "model": "inkling-2-mini-sq-10",
+                     "api_style": "openai"}}}}
     stt = VoiceAssistant._make_stt(cfg)
     assert isinstance(stt, WhisperSTT)
-    assert hasattr(stt, "compress_reply")               # wired to the ollama model
-    assert stt.compress_reply.__self__.model == "ornith:9b"
-    assert stt.compress_reply.__self__.base == "http://gpu:11434/v1"
-    assert stt.compress_reply.__self__.options == {"num_ctx": 32768}
+    assert hasattr(stt, "compress_reply")               # wired to the compress model
+    assert stt.compress_reply.__self__.model == "inkling-2-mini-sq-10"
+    assert stt.compress_reply.__self__.base == "http://gpu:8090/v1"
+    assert stt.compress_reply.__self__.api_style == "openai"
 
 
 def test_whisper_engine_without_compressor_has_no_compress_reply():

@@ -1,8 +1,12 @@
-"""STT via Ollama's OpenAI-compatible chat endpoint (voxtral audio models).
+"""STT via Ollama's chat endpoint, plus the reply-compression client.
 
-Ollama accepts OpenAI-style `input_audio` content parts on
-POST /v1/chat/completions; voxtral models transcribe the clip and reply with
-the transcript as message content. No auth needed on the LAN.
+transcribe() serves the dormant stt.engine: "ollama" path (OpenAI-style
+`input_audio` content parts on POST /v1/chat/completions; voxtral/gemma4
+audio models transcribe the clip). compress_reply() is the production
+over-budget reply compressor: the Strata engine on gpu-machine
+(api_style "openai") or a native Ollama /api/chat model (api_style
+"ollama"). The keep-alive pinger is disabled by config
+(keep_alive_interval: 0).
 """
 import base64
 import logging

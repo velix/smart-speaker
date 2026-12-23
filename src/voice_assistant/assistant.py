@@ -94,8 +94,8 @@ class VoiceAssistant:
             stt = WhisperSTT(stt_cfg.get("whisper", {}))
             compress_cfg = stt_cfg.get("whisper", {}).get("compress")
             if compress_cfg:
-                # over-budget reply compression via the resident ollama text
-                # model (e.g. ornith:9b) — warm, fast, no extra VRAM
+                # over-budget reply compression via the resident Strata engine
+                # on gpu-machine (Inkling-2-Mini SQ-10) — always warm, no extra VRAM
                 from .ollama_stt import OllamaSTT
                 stt.compress_reply = OllamaSTT(compress_cfg).compress_reply
             return stt

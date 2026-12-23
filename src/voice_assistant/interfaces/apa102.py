@@ -21,14 +21,7 @@ class APA102:
 
     Public methods are:
      - set_pixel
-     - set_pixel_rgb
      - show
-     - clear_strip
-     - cleanup
-
-    Helper methods for color manipulation are:
-     - combine_color
-     - wheel
 
     The rest of the methods are used internally and should not be used by the
     user of the library.
@@ -139,14 +132,6 @@ class APA102:
         #    self.spi.xfer2([0x00])
 
 
-    def clear_strip(self):
-        """ Turns off the strip and shows the result right away."""
-
-        for led in range(self.num_led):
-            self.set_pixel(led, 0, 0, 0)
-        self.show()
-
-
     def set_pixel(self, led_num, red, green, blue, bright_percent=100):
         """Sets the color of one pixel in the LED stripe.
 
@@ -174,30 +159,6 @@ class APA102:
         self.leds[start_index + self.rgb[2]] = blue
 
 
-    def set_pixel_rgb(self, led_num, rgb_color, bright_percent=100):
-        """Sets the color of one pixel in the LED stripe.
-
-        The changed pixel is not shown yet on the Stripe, it is only
-        written to the pixel buffer.
-        Colors are passed combined (3 bytes concatenated)
-        If brightness is not set the global brightness setting is used.
-        """
-        self.set_pixel(led_num, (rgb_color & 0xFF0000) >> 16,
-                       (rgb_color & 0x00FF00) >> 8, rgb_color & 0x0000FF,
-                        bright_percent)
-
-
-    def rotate(self, positions=1):
-        """ Rotate the LEDs by the specified number of positions.
-
-        Treating the internal LED array as a circular buffer, rotate it by the
-        specified number of positions. The number could be negative,
-        which means rotating in the opposite direction.
-        """
-        cutoff = 4 * (positions % self.num_led)
-        self.leds = self.leds[cutoff:] + self.leds[:cutoff]
-
-
     def show(self):
         """Sends the content of the pixel buffer to the strip.
 
@@ -211,36 +172,3 @@ class APA102:
             self.spi.xfer2(data[:32])
             data = data[32:]
         self.clock_end_frame()
-
-
-    def cleanup(self):
-        """Release the SPI device; Call this method at the end"""
-
-        self.spi.close()  # Close SPI port
-
-    @staticmethod
-    def combine_color(red, green, blue):
-        """Make one 3*8 byte color value."""
-
-        return (red << 16) + (green << 8) + blue
-
-
-    def wheel(self, wheel_pos):
-        """Get a color from a color wheel; Green -> Red -> Blue -> Green"""
-
-        if wheel_pos > 255:
-            wheel_pos = 255 # Safeguard
-        if wheel_pos < 85:  # Green -> Red
-            return self.combine_color(wheel_pos * 3, 255 - wheel_pos * 3, 0)
-        if wheel_pos < 170:  # Red -> Blue
-            wheel_pos -= 85
-            return self.combine_color(255 - wheel_pos * 3, 0, wheel_pos * 3)
-        # Blue -> Green
-        wheel_pos -= 170
-        return self.combine_color(0, wheel_pos * 3, 255 - wheel_pos * 3)
-
-
-    def dump_array(self):
-        """For debug purposes: Dump the LED array onto the console."""
-
-        print(self.leds)

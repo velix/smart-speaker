@@ -6,12 +6,15 @@ engines over the same audio files and prints/saves a transcript + latency
 comparison. Switching the live daemon between A and B afterwards is a
 one-line config change (stt.engine in config.yaml).
 
-A = openwebui  (whisper on app_server via OpenWebUI; included when base_url is set)
-B = ollama     (audio-capable model on gpu-machine via Ollama chat API; included
-                when stt.ollama is configured — voxtral is NOT distributed on
-                Ollama; gemma4:e4b/12b are the audio-capable models)
-C = whisper    (standalone faster-whisper CPU container, included when
-                stt.whisper is configured — the non-GPU replacement candidate)
+Engines are built from config.yaml; each is included when its block is set:
+
+A = openwebui  (OpenWebUI audio endpoint; included when openwebui.base_url is set)
+B = ollama     (audio-capable model via Ollama chat API; included when
+                stt.ollama is configured — gemma4:e4b/12b are the audio-capable
+                models)
+C = whisper    (OpenAI-compatible /v1/audio/transcriptions endpoint; included
+                when stt.whisper is configured — today the Parakeet server on
+                smallthink, the production engine)
 
 Usage (on the Pi, from /opt/voice-assistant):
 
@@ -23,8 +26,8 @@ Usage (on the Pi, from /opt/voice-assistant):
   uv run python scripts/stt-ab-test.py compare
 
 Results are printed and saved to stt-corpus/results-<timestamp>.md.
-Requires stt.ollama config in config.yaml (see stt section) and, for B,
-the voxtral model pulled on the Ollama host (ollama pull voxtral-mini).
+Requires at least one engine configured in config.yaml (openwebui.base_url,
+stt.ollama, or stt.whisper).
 """
 import argparse
 import subprocess
