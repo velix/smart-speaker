@@ -1,64 +1,65 @@
 # OpenWebUI API Notes
 
-Learned from integration with OpenWebUI 0.14.3 (smallthink:3020).
+These notes were learned from an integration with OpenWebUI 0.14.3 (smallthink:3020).
 
 ## Task Polling (Current Approach)
 
-OpenWebUI 0.14.3 removed the `/api/tasks/chat/{id}` endpoint. The current approach:
+The `/api/tasks/chat/{id}` endpoint was removed in OpenWebUI 0.14.3. The current approach:
 
-1. POST `/api/chat/completions` with `chat_id` + `id` + `stream: true` + `session_id`
-2. Server returns `{"status": true, "run_ids": [...]}` immediately
-3. Reply generates as a background task
-4. Poll `GET /api/v1/chats/{chat_id}` every 0.4s
-5. Check `messages[assistant_id].done === true`
-6. Read content from `messages[assistant_id].content`
+1. A POST is sent to `/api/chat/completions` with `chat_id` + `id` + `stream: true` + `session_id`
+2. `{"status": true, "run_ids": [...]}` is returned immediately by the server
+3. The reply is generated as a background task
+4. `GET /api/v1/chats/{chat_id}` is polled every 0.4s
+5. `messages[assistant_id].done === true` is checked
+6. Content is read from `messages[assistant_id].content`
 
 ### Why `session_id` is required
 
 `session_id` is the switch for built-in tools (web_search, code_interpreter, etc. via `features`). Without it, built-in tools are silently disabled. MCP/workspace tools (via `tool_ids`) work with or without `session_id`.
 
-With `session_id`: background task mode, returns `run_ids`, no SSE stream on HTTP response.
-Without `session_id`: SSE stream on HTTP response, but built-in tools disabled.
+With `session_id`, background task mode is used. `run_ids` are returned. No SSE stream appears on the HTTP response. Without `session_id`, an SSE stream appears on the HTTP response. Built-in tools are disabled in that case.
 
 ## Parked: SSE Streaming (Option A)
 
-Investigated 2026-12-23. Not implemented — would require dropping `session_id`, which disables built-in tools (web_search).
+This was investigated on 2026-12-23. It was not implemented. It would require dropping `session_id`, which disables built-in tools (web_search).
 
 If `session_id` is omitted from the payload:
-- POST `/api/chat/completions` returns an SSE stream directly on the HTTP response
-- Format: OpenAI-compatible `data: {"choices":[{"delta":{"content":"..."}}]}` chunks, ending with `data: [DONE]`
-- `tool_ids` (MCP servers, workspace tools) still work
-- `features` (web_search, code_interpreter) do NOT work — they check for `session_id`
-- Reply is still saved to the chat record
 
-Tradeoff: eliminates ~20 polling GET requests per turn and 0.4s granularity wait, but loses web_search.
+- An SSE stream is returned directly on the HTTP response by the POST to `/api/chat/completions`
+- The format is OpenAI-compatible `data: {"choices":[{"delta":{"content":"..."}}]}` chunks, ending with `data: [DONE]`
+- `tool_ids` (MCP servers, workspace tools) still work
+- `features` (web_search, code_interpreter) do NOT work. They check for `session_id`
+- The reply is still saved to the chat record
+
+Tradeoff: ~20 polling GET requests per turn and the 0.4s granularity wait are eliminated, but web_search is lost.
 
 ## Parked: Sentinel-Based Compression (Option C)
 
-Idea: compress each sentence as it streams from the LLM, speak compressed sentences while later sentences are still generating.
+Idea: each sentence is compressed as it streams from the LLM. Compressed sentences are spoken while later sentences are still generating.
 
 ```
 LLM streams → buffer until sentence boundary → send to Strata → TTS speaks → repeat
 ```
 
-Potential benefit: compression runs in parallel with generation, total latency approaches max(LLM, compression) instead of LLM + compression.
+Potential benefit: compression runs in parallel with generation. Total latency approaches max(LLM, compression) instead of LLM + compression.
 
 Challenges:
-- Cross-sentence context lost (pronouns, references)
+
+- Cross-sentence context is lost (pronouns, references)
 - Strata per-request overhead (~1-2s) may negate gains for short sentences
 - Sentence boundary detection on streamed chunks is non-trivial
-- Barge-in handling more complex with incremental TTS
+- Barge-in handling is more complex with incremental TTS
 
 ## Parked: WebSocket Streaming (Option A3)
 
-With `session_id`, OpenWebUI streams SSE to a WebSocket identified by `session_id` instead of the HTTP response. Could connect to that WebSocket to get streaming while keeping built-in tools. Requires managing a WS connection alongside the HTTP POST. Not investigated in depth.
+With `session_id`, SSE is streamed by OpenWebUI to a WebSocket identified by `session_id` instead of the HTTP response. A connection to that WebSocket could provide streaming while built-in tools are kept. Managing a WS connection alongside the HTTP POST is required. This was not investigated in depth.
 
 ## Key API Discoveries
 
-- `features` in payload OVERRIDES admin panel settings for API requests
+- `features` in the payload OVERRIDES admin panel settings for API requests
 - `tool_ids` must be sent explicitly (read from model's `meta.toolIds`)
 - `session_id` is the built-in-tools switch (web_search, code_interpreter, etc.)
-- `chat_id` + `id` + `stream: true` required for any tool execution
-- POST returns `run_ids` immediately when `session_id` is present (background task)
-- Poll `GET /api/v1/chats/{id}` → `messages[id].done` for completion
-- `ask_user` function calls leave the message with empty content and pending output — extract question text from `output[].arguments`
+- `chat_id` + `id` + `stream: true` are required for any tool execution
+- `run_ids` are returned immediately by the POST when `session_id` is present (background task)
+- `GET /api/v1/chats/{id}` → `messages[id].done` is polled for completion
+- `ask_user` function calls leave the message with empty content and pending output. Question text is extracted from `output[].arguments`

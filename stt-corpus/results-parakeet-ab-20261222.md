@@ -35,11 +35,11 @@ Speakes baseline: faster-whisper large-v3-turbo int8 CUDA, gpu-machine (2026-12-
 
 ## Key findings
 
-1. **Parakeet on CPU is FASTER than speakes on GPU** (0.40s vs 0.49s mean).
-   The Ryzen 3 PRO 2200GE handles the ONNX model efficiently.
+1. **Parakeet on CPU is faster than speakes on GPU** (0.40s vs 0.49s mean).
+   The ONNX model runs on the Ryzen 3 PRO 2200GE.
 
-2. **Zero VRAM** — completely sidesteps the gpu-machine contention problem.
-   Strata engine can use all 12GB without STT competing.
+2. **Zero VRAM** — the gpu-machine contention problem is sidestepped.
+   All 12GB can be used by the Strata engine without STT competing.
 
 3. **Accuracy is comparable** — 7-8/8 vs 8/8. The one miss ("blants" vs
    "plants") is a known hard word that gemma4 also missed ("blanths").
@@ -47,19 +47,20 @@ Speakes baseline: faster-whisper large-v3-turbo int8 CUDA, gpu-machine (2026-12-
 4. **Same API** — OpenAI-compatible `/v1/audio/transcriptions`. The existing
    `WhisperSTT` client works unchanged.
 
-5. **Model baked into Docker image** — zero runtime HF dependency, same
+5. **Model included in the Docker image** — no HF dependency at runtime, same
    pattern as Chotu-TTS.
 
 ## Recommendation
 
-**Switch production STT to Parakeet on smallthink.** Update `config.yaml`:
+**Production STT should be switched to Parakeet on smallthink.** The recommended
+`config.yaml` change is shown below:
 
 ```yaml
 stt:
   whisper:
-    base_url: "http://smallthink:8070/v1"  # was: http://192.168.10.239:8070/v1
+    base_url: "http://smallthink:8070/v1"  # was: http://gpu-machine.local:8070/v1
     model: "nemo-parakeet-tdt-0.6b-v3"       # was: deepdml/faster-whisper-large-v3-turbo-ct2
 ```
 
-The gpu-machine STT dependency is eliminated entirely. Strata gets the full
-12GB VRAM.
+The gpu-machine STT dependency is eliminated. The full 12GB of VRAM is
+allocated to Strata.

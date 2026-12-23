@@ -1,7 +1,7 @@
 # TTS A/B Results — Chotu-TTS dual deployment (2026-12-22)
 
-Run on the Pi 3B via `scripts/tts-ab-test-chotu.py synth`.
-All engines warmed before measurement. 5 sample replies.
+The test was run on the Pi 3B via `scripts/tts-ab-test-chotu.py synth`.
+All engines were warmed before measurement. 5 sample replies were used.
 
 ## Latency results
 
@@ -22,28 +22,30 @@ All engines warmed before measurement. 5 sample replies.
 
 ## Key findings
 
-1. **Chotu-local on the Pi beats Kokoro-on-GPU on first-chunk latency** (0.19s vs 0.95s).
+1. **Chotu-local on the Pi is faster than Kokoro-on-GPU on first-chunk latency** (0.19s vs 0.95s).
    The in-process engine has zero network/HTTP overhead.
 2. **Pi in-process is faster than smallthink remote** (0.19s vs 0.21s first chunk).
-   The network hop adds only ~0.02s — smallthink is a viable warm fallback.
-3. **Piper is the clear loser** — 2.75s first chunk is 14x slower than Chotu.
+   The network hop adds only ~0.02s. smallthink is a viable warm fallback.
+3. **Piper is the slowest** — 2.75s first chunk is 14x slower than Chotu.
 4. **Pi 3B RTF ~0.20** (~5x real-time) — better than the pessimistic 12-25x
    estimate, worse than the x86 claim of 125x. Cortex-A53 is ~6x slower than
    the x86 cores used for vendor benchmarks.
 5. **Model load on Pi: ~16s** (one-time, includes HF download + ONNX init).
-   Prewarm at daemon start keeps this off the critical path.
+   This load is removed from the critical path by prewarming at daemon start.
 
 ## Listening test — PENDING
 
 WAVs are in `tts-corpus/` on the Pi (A-01..05.wav, B-01..05.wav, C-01..05.wav).
-Run on the Pi with physical speaker access:
+The command is run on the Pi with physical speaker access:
 
 ```bash
 cd /opt/voice-assistant
 ~/.local/bin/uv run python scripts/tts-ab-test-chotu.py play
 ```
 
-This stops the daemon, plays each sample pair (A then B then C), and restarts.
-Judge voice quality: naturalness, clarity, prosody. The key question is
+The daemon is stopped by the command. Each sample pair is played (A then B
+then C). The daemon is restarted.
+
+Voice quality is judged: naturalness, clarity, prosody. The key question is
 whether Chotu's voice quality matches Kokoro's ("clearly better than piper"
 in the 2026-11-01 blind listening test).

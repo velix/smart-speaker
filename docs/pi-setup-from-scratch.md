@@ -1,19 +1,22 @@
 # Pi setup from scratch — smart speaker (rpi-mic)
 
-Complete, reproducible build for a **fresh 64-bit Raspberry Pi OS (trixie,
-Lite)** on the Raspberry Pi 3 Model B + ReSpeaker 2-Mic HAT (KS0314).
-Everything below is the *validated minimal path*. No seeed-voicecard repo, no
-dkms, and no patches are needed. (How this was learned is recorded in
-`docs/migration-64bit-checklist.md`. The seeed overlay's old-style phandles
-break on 2026 firmware. The kernel-bundled `wm8960-soundcard` overlay works
-out of the box.)
+This document is a complete, reproducible build for a **fresh 64-bit
+Raspberry Pi OS (trixie, Lite)**. The target hardware is the Raspberry Pi 3
+Model B + ReSpeaker 2-Mic HAT (KS0314). Everything below is the *validated
+minimal path*. No seeed-voicecard repo, no dkms, and no patches are needed.
+
+(How this was learned is recorded in `docs/migration-64bit-checklist.md`. The
+seeed overlay's old-style phandles break on 2026 firmware. The kernel-bundled
+`wm8960-soundcard` overlay works without modification.)
 
 ## 1. Flash [manual]
 
-- Raspberry Pi Imager → **Raspberry Pi OS Lite (64-bit)**.
-- Imager settings (gear): hostname `rpi-mic`, user `<user>` + password,
-  SSH enabled with public-key auth (`~/.ssh/<pi-key>.pub` is added),
-  Wi-Fi if used.
+- **Raspberry Pi OS Lite (64-bit)** is flashed with Raspberry Pi Imager.
+- The Imager settings (gear icon) are configured:
+  - hostname: `rpi-mic`
+  - user: `<user>` + password
+  - SSH is enabled with public-key auth (`~/.ssh/<pi-key>.pub` is added)
+  - Wi-Fi credentials are added if Wi-Fi is used
 
 ## 2. First login, sudo, apt [ssh from the Mac]
 
@@ -24,8 +27,8 @@ ssh -t <user>@pi-speaker.local 'echo "<user> ALL=(ALL) NOPASSWD: ALL" | \
     sudo chmod 440 /etc/sudoers.d/010-<user>-nopasswd'
 ```
 
-(The Mac's `~/.ssh/config` should have the `pi-speaker` Host alias. See the
-repo history for its exact shape.)
+(The Mac's `~/.ssh/config` should have the `pi-speaker` Host alias. Its exact
+shape is found in the repo history.)
 
 ```bash
 ssh pi-speaker
@@ -43,7 +46,7 @@ dtoverlay=wm8960-soundcard
 dtparam=spi=on
 ```
 
-The Pi is then rebooted. Verification:
+The Pi is then rebooted. The following commands verify the result:
 
 ```bash
 ls /dev/spidev0.1        # LEDs (APA102) — must exist
@@ -78,8 +81,9 @@ amixer -c 1 cset name="Right Input Boost Mixer RINPUT1 Volume" 3
 sudo rm -f /var/lib/alsa/asound.state && sudo alsactl store   # persist across reboots
 ```
 
-Levels are verified by speaking 6 s at the HAT. Expected with speech: peak
->10000, rms ~2800. If peak ~300 and rms ~25, the input gate is still closed:
+Levels are verified by speaking 6 s at the HAT. The expected levels with
+speech are: peak >10000, rms ~2800. If peak ~300 and rms ~25, the input gate
+is still closed:
 
 ```bash
 arecord -D plughw:1,0 -f S16_LE -r 16000 -c 2 -d 3 /tmp/level.wav
@@ -87,7 +91,8 @@ arecord -D plughw:1,0 -f S16_LE -r 16000 -c 2 -d 3 /tmp/level.wav
 
 **Mic input routing:** the generic overlay routes LINPUT1/RINPUT1 as "Mic
 Jack". If capture is digital silence (rms < ~100 with the fan on), the boost
-mixer paths on the codec inputs are enabled (see troubleshooting).
+mixer paths on the codec inputs are enabled. Details are in the
+Troubleshooting section.
 
 ## 5. Deploy the project
 
@@ -113,19 +118,21 @@ sudo journalctl -u voice-assistant -f      # expect: wake word active, GPIO17
 curl -s http://127.0.0.1:8310/health       # {"status": "ok", ...}
 ```
 
-Updates from the Mac: a push to GitHub is made, then `./scripts/pi-update.sh`
-is run on the Pi (pulls, uv sync, restarts the service).
+Updates are made from the Mac. A push to GitHub is made, then
+`./scripts/pi-update.sh` is run on the Pi (it pulls, runs uv sync, and
+restarts the service).
 
 ## 7. Monitors
 
-uptime-kuma: HTTP(s) monitor → `http://pi-speaker.local:8310/health`
+An uptime-kuma HTTP(s) monitor is set to `http://pi-speaker.local:8310/health`
 (200 = capture+playback streams active, 503 = degraded).
 
 ## Troubleshooting (all hit during the 2026-10-26 migration)
 
-- **"No MCLK configured" / capture EINVAL**: wrong overlay (seeed's) or the
-  seeed-voicecard.service re-applying overlays at runtime. Fix:
-  `dtoverlay=wm8960-soundcard` is used. That service is disabled.
+- **"No MCLK configured" / capture EINVAL**: the cause is a wrong overlay
+  (seeed's) or the seeed-voicecard.service, which re-applies overlays at
+  runtime. The fix is to use `dtoverlay=wm8960-soundcard`. That service is
+  disabled.
 - **LEDs dead (`/dev/spidev0.1` missing)**: SPI is disabled.
   `dtparam=spi=on` is added.
 - **gpiozero "Failed to add edge detection"**: RPi.GPIO is broken on
@@ -133,7 +140,7 @@ uptime-kuma: HTTP(s) monitor → `http://pi-speaker.local:8310/health`
   prefers automatically.
 - **openwakeword tflite crash on aarch64**: `inference_framework="onnx"` is
   used (already in wake_word.py).
-- **plain `uv sync` drops openwakeword**: it is a default dep only via the
+- **plain `uv sync` drops openwakeword**: It is a default dep only via the
   `linux + aarch64` marker. That marker must not be removed.
-- **pkill/pgrep over SSH**: see AGENTS.md. Patterns match the SSH session's
-  own command line. systemctl or exact-name matches are used.
+- **pkill/pgrep over SSH**: details are in AGENTS.md. Patterns match the SSH
+  session's own command line. systemctl or exact-name matches are used.

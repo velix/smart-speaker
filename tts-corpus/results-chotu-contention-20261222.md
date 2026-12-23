@@ -1,7 +1,8 @@
 # Chotu-TTS CPU Contention Test — Pi 3B (2026-12-22)
 
-Measured with daemon stopped, using `scripts/chotu-contention.py`.
-Simulates concurrent CPU load from openwakeword + VAD during voice turns.
+The test was run with the daemon stopped, using `scripts/chotu-contention.py`.
+Concurrent CPU load from openwakeword + VAD during voice turns is simulated
+by the script.
 
 Pi 3B: 4x Cortex-A53 @ 1.2GHz. Load average at test start: ~0.5.
 
@@ -16,22 +17,22 @@ Pi 3B: 4x Cortex-A53 @ 1.2GHz. Load average at test start: ~0.5.
 
 ## Key findings
 
-1. **First-chunk latency degrades gracefully**: 0.078s → 0.150s (less than 2x)
-   even with 3 of 4 cores saturated. Still 6x faster than Kokoro's 0.95s reference
+1. **First-chunk latency increases**: 0.078s → 0.150s (less than 2x) even with
+   3 of 4 cores saturated. It is still 6x faster than Kokoro's 0.95s reference
    and 18x faster than piper's 2.75s.
 
 2. **Biggest jump is 0→1 core** (openwakeword): +68% first-chunk. Additional
-   cores have diminishing impact — ONNX Runtime handles thread contention well.
+   cores have diminishing impact. Thread contention is handled by ONNX Runtime.
 
-3. **Total synthesis time degrades more** (2.4x at worst case) but this matters
-   less — the sentence pipeline means later sentences synthesize while earlier
-   ones play.
+3. **Total synthesis time degrades more** (2.4x at worst case), but this
+   matters less. The sentence pipeline means later sentences synthesize while
+   earlier ones play.
 
 4. **Real-world impact**: during a voice turn, openwakeword is paused (mic is
-   busy with capture), so the realistic scenario is closer to +1 core (VAD only)
-   or idle. First-chunk in practice: ~0.08-0.13s.
+   busy with capture). The realistic scenario is closer to +1 core (VAD only)
+   or idle. In practice, the first-chunk latency is ~0.08-0.13s.
 
-5. **smallthink remote is unaffected** by Pi CPU contention — it's a viable
+5. **smallthink remote is unaffected** by Pi CPU contention. It is a viable
    fallback when the Pi is under heavy load (e.g., during STT inference).
 
 ## Comparison with other engines (first-chunk, idle Pi)

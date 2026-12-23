@@ -1,9 +1,6 @@
 # Chotu-TTS v0.3 deployment — dual: Pi (primary) + smallthink (remote)
 
-Chotu-TTS v0.3 (KingNish/Chotu-TTS-v0.3) is a sub-1MB streaming neural TTS
-that runs on CPU. Deployed 2026-12-22 as the replacement for Kokoro-FastAPI,
-which no longer fits in GPU VRAM on gpu-machine (RTX 4070 12GB, ~337MB free —
-`strata-inkling` holds 9.3GB).
+Chotu-TTS v0.3 (KingNish/Chotu-TTS-v0.3) is a sub-1MB streaming neural TTS that runs on CPU. It was deployed 2026-12-22 as the replacement for Kokoro-FastAPI, which no longer fits in GPU VRAM on gpu-machine. The GPU on gpu-machine is an RTX 4070 12GB with ~337MB free. `strata-inkling` holds 9.3GB.
 
 **Status: wiring complete, pending on-device A/B.**
 
@@ -32,11 +29,9 @@ which no longer fits in GPU VRAM on gpu-machine (RTX 4070 12GB, ~337MB free —
 
 ## Why dual deployment
 
-- **Pi primary**: no network dependency, no VRAM issue, onnxruntime already installed
-- **smallthink remote**: x86_64 is ~5-10x faster than Cortex-A53 for single-threaded
-  inference. Useful as A/B comparison target and manual override when the Pi is
-  under heavy load.
-- **piper fallback**: proven, always works, zero dependencies
+- **Pi primary**: the Pi has no network dependency, no VRAM issue, and onnxruntime is already installed.
+- **smallthink remote**: x86_64 is ~5-10x faster than Cortex-A53 for single-threaded inference. It serves as an A/B comparison target and a manual override when the Pi is under heavy load.
+- **piper fallback**: it is proven, always works, and has zero dependencies.
 
 ## Model facts
 
@@ -62,10 +57,11 @@ uv add "chotu-tts[onnx]"
 ```
 
 The `ChotuTTSEngine` class (`src/voice_assistant/chotu_tts.py`) loads the model
-in-process via the `chotu-tts` Python API. No HTTP server needed. The model
+in-process via the `chotu-tts` Python API. No HTTP server is needed. The model
 auto-downloads from HugFace on first use.
 
-config.yaml:
+config.yaml is set as follows:
+
 ```yaml
 tts:
   engine: "chotu"
@@ -85,7 +81,7 @@ mkdir -p ~/stacks/chotu-tts && cd ~/stacks/chotu-tts
 pip install "chotu-tts[onnx]" fastapi uvicorn
 ```
 
-Minimal `server.py` (OpenAI-compatible `/v1/audio/speech`):
+A minimal `server.py` implements the OpenAI-compatible `/v1/audio/speech` endpoint:
 
 ```python
 import io
@@ -126,7 +122,7 @@ def voices():
 uvicorn server:app --host 0.0.0.0 --port 8881
 ```
 
-Or as a Docker container:
+The server can also run as a Docker container:
 
 ```dockerfile
 FROM python:3.11-slim
@@ -136,7 +132,8 @@ COPY server.py .
 CMD ["uvicorn", "server:app", "--host", "0.0.0.0", "--port", "8881"]
 ```
 
-config.yaml (already wired):
+config.yaml (already wired) is set as follows:
+
 ```yaml
 tts:
   openai:
@@ -146,7 +143,7 @@ tts:
     sample_rate: 24000
 ```
 
-Switch to remote with: `tts.engine: "openai"`
+The remote engine is selected with `tts.engine: "openai"`.
 
 ---
 
@@ -160,18 +157,15 @@ uv run python scripts/tts-ab-test-chotu.py report   # vs Kokoro reference
 ```
 
 The harness compares three engines:
-- **A: piper** — local baseline (~1.7s first audio)
-- **B: chotu-local** — in-process on Pi
-- **C: chotu-remote** — HTTP on smallthink
+
+- **A: piper** is the local baseline (~1.7s first audio).
+- **B: chotu-local** runs in-process on the Pi.
+- **C: chotu-remote** runs over HTTP on smallthink.
 
 ## Known unknowns (to verify in A/B)
 
-- **Voice quality vs Kokoro**: Kokoro was "clearly better than piper" in blind
-  listening (2026-11-01). Chotu-TTS quality is untested. Primary A/B question.
-- **Pi 3B actual RTF**: claimed 125x real-time is x86. Real aarch64 numbers
-  on Cortex-A53 @ 1.2GHz need measurement. Estimate: 12-25x real-time.
-- **Pi vs smallthink latency gap**: quantifies whether the network hop to
-  smallthink is worth it when the Pi is under load.
-- **CPU contention on Pi**: openwakeword + VAD + chotu synthesis sharing
-  4 cores. Wake word is paused during playback, but VAD may still run.
-- **Thermal throttling**: Pi 3B hits 60°C soft limit under sustained load.
+- **Voice quality vs Kokoro**: Kokoro was "clearly better than piper" in blind listening (2026-11-01). Chotu-TTS quality is untested. This is the primary A/B question.
+- **Pi 3B actual RTF**: The claimed 125x real-time figure is for x86. Real aarch64 numbers on Cortex-A53 @ 1.2GHz must be measured. The estimate is 12-25x real-time.
+- **Pi vs smallthink latency gap**: The latency gap quantifies whether the network hop to smallthink is worth it when the Pi is under load.
+- **CPU contention on Pi**: The Pi shares 4 cores between openwakeword, VAD, and chotu synthesis. Wake word is paused during playback, but VAD may still run.
+- **Thermal throttling**: The Pi 3B hits the 60°C soft limit under sustained load.

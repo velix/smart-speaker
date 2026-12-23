@@ -4,16 +4,16 @@ Smart speaker daemon for **Raspberry Pi 3 Model B + ReSpeaker 2-Mic HAT (KS0314)
 running 64-bit Raspberry Pi OS (trixie).
 Audio in/out via the HAT (mic capture, 3.5 mm jack to a powered speaker).
 
-The Pi stays thin. Wake word, VAD capture, and playback run locally.
-Everything intelligent runs on the homelab: STT and TTS on Ollama/Kokoro
+Wake word, VAD capture, and playback are run locally.
+Everything intelligent is hosted on the homelab: STT and TTS on Ollama/Kokoro
 (GPU box), reasoning/personality/knowledge behind OpenWebUI.
 
-Pipeline: **openWakeWord (local) → webrtcvad → STT → LLM → TTS → playback**, with
-barge-in (wake word or the HAT button stops playback) and a health endpoint for
-uptime-kuma.
+Pipeline: **openWakeWord (local) → webrtcvad → STT → LLM → TTS → playback**,
+with barge-in and a health endpoint for uptime-kuma.
+Barge-in means playback is stopped by the wake word or the HAT button.
 
 Current engine choices (all swappable in `config.yaml`, A/B validated
-2026-11-01/02 — see `KNOWLEDGE.md` for the measurements):
+2026-11-01/02 — measurements in `KNOWLEDGE.md`):
 
 | Stage | Engine | Where | Measured |
 |---|---|---|---|
@@ -58,15 +58,16 @@ uv run pytest                    # unit tests
 uv run voice-assistant --help
 ```
 
-`spidev`, `RPi-GPIO`, `lgpio`, `openwakeword`, and `piper-tts` install only on
-Linux (`sys_platform`/`platform_machine` markers). The project therefore syncs
-and tests fine on macOS. LEDs and the wake-word model disable themselves there.
-On the aarch64 Pi, `uv sync` installs everything, wake word included.
+`spidev`, `RPi-GPIO`, `lgpio`, `openwakeword`, and `piper-tts` are installed only
+on Linux (`sys_platform`/`platform_machine` markers). The project therefore
+syncs and tests fine on macOS. LEDs and the wake-word model are disabled
+there. On the aarch64 Pi, everything is installed by `uv sync`, wake word
+included.
 
 ## Deploy on the Pi (git pull workflow)
 
-The Pi runs a checkout of this repo at `/opt/voice-assistant` and pulls from
-GitHub. No manual file copying is needed. First-time setup:
+A checkout of this repo lives at `/opt/voice-assistant` on the Pi. Updates are
+pulled from GitHub. No manual file copying is needed. First-time setup:
 **`docs/pi-setup-from-scratch.md`** is the validated, reproducible runbook
 (OS flash, `wm8960-soundcard` overlay, mixer gates, deploy, systemd).
 
@@ -85,7 +86,7 @@ values are provided on the Pi in **either** (or both) of:
 2. **`/etc/voice-assistant.env`** (loaded by the systemd unit):
    `OPENWEBUI_BASE_URL=...`, `OPENWEBUI_API_KEY=...`
 
-Env vars win over the local file. The local file wins over config.yaml.
+Precedence order: env vars, then the local file, then config.yaml.
 
 ## STT
 
@@ -94,58 +95,67 @@ Selected by `stt.engine` in config.yaml:
 - `"ollama"` — any audio-capable Ollama chat model via the
   OpenAI-compatible `/v1/chat/completions` with an `input_audio` part
   (`gemma4:e4b`: warm ~0.3 s, better accuracy than whisper-base in the A/B
-  test). Because the transcriber is an LLM, `stt.ollama.hints` biases it
-  toward the configured proper nouns (hostnames, projects, names) that
-  generic ASR mangles. `keep_alive` keeps the model in VRAM between turns.
-  `stt.ollama.keep_alive_interval` (default `600` s, `0` disables) runs a
-  background ping that refreshes `keep_alive`. The ping is a bare native
-  `/api/generate` with only `model` + `keep_alive` (`done_reason: "load"`).
-  The cold-load cost is paid in the background, not on a voice turn.
-  `stt.ollama.timeout` (default `180` s) is the read timeout for STT and
-  compression calls. The default covers a cold model load while the GPU box
-  is busy (measured over 60 s on 2026-11-27).
-  The same warm model doubles as the **reply compressor** for over-long LLM
-  replies (`server.max_reply_words`). The compression call uses Ollama's
-  native `/api/chat` with `think: false`. The OpenAI-compatible endpoint
-  ignores it. Gemma4 otherwise burns 200–600 thinking tokens.
-- `"whisper"` (**current** since 2026-12-08) — speaches container (faster-whisper large-v3-turbo, int8) on
-  gpu-machine via CUDA, OpenAI-compatible `/v1/audio/transcriptions`
-  (`stt.whisper.base_url`, host port 8070). Measured 2026-12-06 on the corpus:
-  8/8 correct transcripts, mean 0.49 s, ~1.2 GB VRAM resident (gemma4:e4b warm
-  was 0.32 s / 6-of-8). `stt.whisper.hints` are sent as whisper `prompt`
-  (initial_prompt) and `hotwords`. The model must be present in the
-  container's HF cache (preload with `POST /api/ps/{model}`) and the build
-  requires the model card README in the cache — see docs/stt-cpu-options.md.
+  test). Because the transcriber is an LLM, `stt.ollama.hints` is applied to
+  bias it toward the configured proper nouns (hostnames, projects, names)
+  that generic ASR mangles.
+  - The model is kept in VRAM between turns by `keep_alive`.
+  - A background ping that refreshes `keep_alive` is run by
+    `stt.ollama.keep_alive_interval` (default `600` s, `0` disables). The
+    ping is a bare native `/api/generate` with only `model` + `keep_alive`
+    (`done_reason: "load"`). The cold-load cost is paid in the background,
+    not on a voice turn.
+  - `stt.ollama.timeout` (default `180` s) is the read timeout for STT and
+    compression calls. The default is sized to cover a cold model load while
+    the GPU box is busy (measured over 60 s on 2026-11-27).
+  - The same warm model is also used as the **reply compressor** for
+    over-long LLM replies (`server.max_reply_words`). Ollama's native
+    `/api/chat` is used for the compression call, with `think: false`. It is
+    ignored by the OpenAI-compatible endpoint. Otherwise, 200–600 thinking
+    tokens are burned by Gemma4.
+- `"whisper"` (**current** since 2026-12-08) — speaches container
+  (faster-whisper large-v3-turbo, int8) on gpu-machine via CUDA,
+  OpenAI-compatible `/v1/audio/transcriptions` (`stt.whisper.base_url`,
+  host port 8070).
+  - Measured 2026-12-06 on the corpus: 8/8 correct transcripts, mean 0.49 s,
+    ~1.2 GB VRAM resident (gemma4:e4b warm was 0.32 s / 6-of-8).
+  - `stt.whisper.hints` are sent as whisper `prompt` (initial_prompt) and
+    `hotwords`.
+  - The model must be present in the container's HF cache (preloaded with
+    `POST /api/ps/{model}`). The model card README in the cache is required
+    by the build (details in docs/stt-cpu-options.md).
 - `"openwebui"` — server-side Whisper (fallback — ~1.9 s with `base`).
 
 ## LLM (OpenWebUI server-side chat)
 
-Replies come from an OpenWebUI **workspace model** (e.g. `jarvis`). The model
-owns the personality and the Knowledge-collection RAG. Personality and RAG are
-edited in the OpenWebUI UI. No redeploy is needed. The client uses the
-documented "server-side tool calling" path (`chat_id` + message `id` +
-`stream: true` + `session_id`). **Without these, OpenWebUI runs no tools
-server-side and knowledge silently never triggers.**
+Replies are produced by an OpenWebUI **workspace model** (e.g. `jarvis`). The
+personality and the Knowledge-collection RAG are owned by the model.
+Personality and RAG are edited in the OpenWebUI UI. No redeploy is needed.
+The documented "server-side tool calling" path is used (`chat_id` + message
+`id` + `stream: true` + `session_id`). **Without these, no tools are run
+server-side by OpenWebUI, and knowledge is silently never triggered.**
 
 Every voice turn is appended to one persistent sidebar chat (id kept in
 `.speaker-chat.json`, gitignored). The chat is a readable log of what jarvis
 heard and answered.
 
-If the chat record holds no text but a pending `ask_user` call, the daemon
-speaks that question aloud. Tool approval mode "full" leaves the call pending
-over the API. Any other empty record falls back to plain completion.
+If the chat record holds no text but a pending `ask_user` call, that question
+is spoken aloud by the daemon. The call is left pending over the API by tool
+approval mode "full". Plain completion is used as a fallback for any other
+empty record.
 
 OpenTerminal is supported but **opt-in** (`openwebui.terminal_id` in
-config.yaml). API callers must send `terminal_id` explicitly. The setting is
-left unset unless voice-triggered shell execution is accepted.
+config.yaml). `terminal_id` must be sent explicitly by API callers. The
+setting is left unset unless voice-triggered shell execution is accepted.
 
-Workspace tools / MCP servers attached to the model are **not** applied to API
-requests automatically. The browser UI sends the model's attached tool ids in
-the request. Raw API calls must include `tool_ids` themselves. The client
-defaults to `openwebui.tool_ids: auto`. This mirrors the UI by reading the
-model's `meta.toolIds` (`GET /api/v1/models/model?id=...`). An explicit list
-can be set to override (ids from `GET /api/v1/tools/`, MCP servers as
-`server:mcp:<id>`). `[]` sends none.
+Workspace tools / MCP servers attached to the model are **not** applied to
+API requests automatically. The model's attached tool ids are sent in the
+request by the browser UI. `tool_ids` must be included in raw API calls. The
+client default is `openwebui.tool_ids: auto`.
+
+This mirrors the UI. The model's `meta.toolIds` is read for this
+(`GET /api/v1/models/model?id=...`). An explicit list can be set to override
+(ids from `GET /api/v1/tools/`, MCP servers as `server:mcp:<id>`). None are
+sent with `[]`.
 
 ## TTS
 
@@ -153,25 +163,26 @@ Selected by `tts.engine` in config.yaml:
 
 - `"openai"` (**current**) — any OpenAI-compatible `/v1/audio/speech`
   endpoint. Today this is Kokoro-FastAPI on the GPU box (deploy notes:
-  `docs/kokoro-tts-deploy.md`). The endpoint synthesizes a whole request
-  before streaming. The client therefore pipelines **sentence by sentence**
-  on a feeder thread. Playback starts on the first sentence while the rest is
-  still generated. Network chunks split at arbitrary byte boundaries. Odd
-  bytes are carried so playback always gets whole int16 samples.
-- `"piper"` — local on the Pi. Uses the maintained `piper-tts` (OHF piper1-gpl)
-  wheel. Streams one chunk per sentence. The voice is installed by
-  `./scripts/setup-pi-tts.sh`.
-- `"openwebui"` — server-side via OpenWebUI. Requires a working TTS engine
-  there. See `docs/tts-notes.md` for why the built-in one is broken.
+  `docs/kokoro-tts-deploy.md`).
+  - A whole request is synthesized by the endpoint before streaming. It is
+    therefore pipelined **sentence by sentence** on a feeder thread.
+  - Playback is started on the first sentence while the rest is still
+    generated. Network chunks are split at arbitrary byte boundaries. Odd
+    bytes are carried so playback always gets whole int16 samples.
+- `"piper"` — local on the Pi. The maintained `piper-tts` (OHF piper1-gpl)
+  wheel is used. One chunk per sentence is streamed. The voice is installed
+  by `./scripts/setup-pi-tts.sh`.
+- `"openwebui"` — server-side via OpenWebUI. A working TTS engine is required
+  there. Why the built-in one is broken is documented in `docs/tts-notes.md`.
 
-If the primary engine fails, the daemon falls back to `tts.fallback`
-(default: `piper`). The speaker keeps talking when the GPU box is down.
+If the primary engine fails, `tts.fallback` is used (default: `piper`).
+Speech from the speaker continues when the GPU box is down.
 
 ## Health endpoint (uptime-kuma)
 
-`GET http://<pi>:8310/health` when `health.enabled` is true. **200** while both
-the mic capture stream and the playback stream are active, **503** otherwise.
-Example response:
+`GET http://<pi>:8310/health` is served when `health.enabled` is true.
+**200** while both the mic capture stream and the playback stream are active,
+**503** otherwise. Example response:
 
 ```json
 {
@@ -188,17 +199,17 @@ Example response:
 
 In uptime-kuma, an **HTTP(s)** monitor is added for
 `http://pi-speaker.local:8310/health`.
-Note: "output_speaker" reflects the playback stream state on the HAT's jack.
-The WM8960 does not expose physical plug detection. A disconnected cable
-downstream of the jack cannot be detected.
+Note: the playback stream state on the HAT's jack is reflected by
+"output_speaker". Physical plug detection is not exposed by the WM8960. A
+disconnected cable downstream of the jack cannot be detected.
 
 ## Bring-up phases (fresh hardware)
 
 The full runbook is `docs/pi-setup-from-scratch.md`. The short version:
 
-1. **Audio loopback** — `arecord`/`aplay` through the HAT (after the overlay +
-   mixer gates. See the runbook). The input boost switches default to OFF.
-   The mics record silence without them.
+1. **Audio loopback** — `arecord`/`aplay` is run through the HAT (after the
+   overlay + mixer gates, per the runbook). The input boost switches are set
+   to OFF by default. Silence is recorded by the mics without them.
 2. **API smoke test** — `curl -H "Authorization: Bearer $KEY" .../api/models`.
 3. **Capture + VAD** — `uv run voice-assistant --phase 3` is run. The HAT
    button is pressed. Speech is captured. `/tmp/utterance.wav` playback is
@@ -212,16 +223,16 @@ The full runbook is `docs/pi-setup-from-scratch.md`. The short version:
 
 ## Gotchas
 
-- sounddevice matches **PortAudio device names** (`hw:N,0`), not ALSA strings
-  (`plughw:N,0`). `audio.card` is set to the HAT's card number.
-- PortAudio caches its device list at import time and **drops busy devices
-  entirely**. `arecord`/`aplay` is stopped before the daemon starts.
-- RPi.GPIO edge detection is broken on 64-bit kernels. The daemon uses
-  `lgpio` via gpiozero.
+- **PortAudio device names** (`hw:N,0`) are matched by sounddevice, not ALSA
+  strings (`plughw:N,0`). `audio.card` is set to the HAT's card number.
+- The device list is cached by PortAudio at import time, and busy devices are
+  **dropped entirely**. `arecord`/`aplay` is stopped before the daemon starts.
+- RPi.GPIO edge detection is broken on 64-bit kernels. `lgpio` is used via
+  gpiozero.
 - If OpenWebUI knowledge/tools seem dead from the API, the server-side chat
-  path is not in use (see "LLM" above — `session_id` is the switch).
-- Process management over SSH: `pkill -f` patterns match the SSH session's own
-  command line. `systemctl` is used instead (see AGENTS.md).
+  path is not in use ("LLM" above — `session_id` is the switch).
+- Process management over SSH: the SSH session's own command line is matched
+  by `pkill -f` patterns. `systemctl` is used instead (details in AGENTS.md).
 
 ## Docs
 
