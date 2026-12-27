@@ -5,6 +5,54 @@ description: Smart speaker project — ReSpeaker 2-Mic HAT (KS0314, WM8960) on R
 
 # Smart Speaker project
 
+## Compression-path latency test (2026-12-27 — STRATA MODEL SWITCHED TO QWEN4-35B-A3B)
+- **The Strata backend model was switched to `qwen4-35b-a3b-ud-q4_k_xl`.** The Pi config still pinned `inkling-2-mini-sq-10`, so every over-budget turn failed compression with 404 `model_not_found` and spoke the full reply. The config was fixed and the service was restarted.
+- **Measured compression latency (harness: `scripts/compress-latency-test.py`)**: 1.833s mean for a 114-word reply. 3.005s mean for a 208-word reply. 3.8-7.8s on 552-863-word replies. A live turn on 2026-12-27 measured 3.58s for a 236-word reply (236 to 138 words). A previous real turn on the Inkling model was reported at ~8s compression for the same question (input size not recorded). A speedup is suggested but not proven. Results: `compress-corpus/results-qwen4-35b-a3b-20261227.md`.
+- **A true old-vs-new A/B is impossible**: the Inkling weights were deleted from gpu-machine.
+
+## Open issues (as of 2026-12-27)
+
+### 1. Compression does not enforce the reply word budget
+- **Symptom**: compressed replies stay far over `server.max_reply_words: 60`. Measured outputs were 138-285 words from 236-863-word inputs.
+- **Cause**: the compression prompt asks for "roughly half the original length". It never mentions the budget. The prompt was loosened in commit 1769e39 because a strict prompt lost half the content (117 to 58 words).
+- **Impact**: long playback. The live turn played 66.3 s of audio for a 138-word reply.
+- **Candidate fixes**: pass the budget into the prompt. Compress iteratively until under budget. Raise the budget to match reality. Truncate at a sentence boundary. Tighten the jarvis system prompt for shorter replies. Each fix trades content against latency. See also the parked sentinel-compression option in `docs/openwebui-api-notes.md`.
+- **Evidence**: `compress-corpus/results-qwen4-35b-a3b-20261227.md` (Findings and live turn).
+
+### 2. Intermittent LLM provider streaming error breaks server_chat turns
+- **Symptom**: on 2026-12-27 03:18 CET the provider returned a streaming error after tool calls. The chat record got an empty done message. The daemon polled 16.3 s, then fell back to plain completion. A retry at 03:23 succeeded.
+- **Cause**: unknown. The upstream provider for `ministral-8b-2512` was not identified. OpenWebUI logged only "Provider returned an error".
+- **Impact**: 16.6 s of dead time plus loss of the tool path. The fallback reply stayed under the word budget, so compression was skipped.
+- **Candidate fixes**: identify the upstream provider and check its logs. Fail fast on an error status in the chat record. Retry server_chat once before falling back.
+- **Evidence**: `compress-corpus/results-qwen4-35b-a3b-20261227.md` (live turn). OpenWebUI log on smallthink, 2026-12-27 02:18:52 UTC.
+
+### 3. Web-search backend returns errors
+- **Symptom**: OpenWebUI logged "Error in External search: 400 Bad Request" for the search backend on 2026-12-27 03:11 CET.
+- **Cause**: unknown. The search backend configuration was not checked.
+- **Impact**: the `web_search` feature on voice turns may return no results. It is enabled in `config.yaml`. The error occurred during the Part B latency test and may have added a round trip to one LLM call.
+- **Candidate fixes**: check the search backend configuration in the OpenWebUI admin panel. Run a web-search turn to verify.
+- **Evidence**: OpenWebUI log on smallthink, 2026-12-27 02:11:19 UTC.
+
+### 4. Terminal machine unreachable from OpenWebUI
+- **Symptom**: OpenWebUI logged repeated "Terminal proxy error: Connection timeout" on 2026-12-27 03:12 CET.
+- **Cause**: unknown. The terminal machine did not answer. The jarvis model has a `machineId` set. The source session of the attempts is unknown.
+- **Impact**: tool turns can wait on terminal proxy timeouts when a machine is configured.
+- **Candidate fixes**: check whether the terminal machine is online. Clear the `machineId` on jarvis if the terminal is not used. The daemon-side `terminal_id` opt-in is unset in `config.yaml`.
+- **Evidence**: OpenWebUI log on smallthink, 2026-12-27 02:12:39-02:12:51 UTC.
+
+### 5. LED colors unverified on the 64-bit system
+- **Symptom**: LED colors were listed for verification after the 64-bit migration. Wake word and button were verified since. The LEDs were not.
+- **Impact**: unknown. The LEDs are optional (the daemon runs without them).
+- **Candidate fixes**: trigger each LED state (wakeup, think, speak, off) and check the colors on the HAT.
+- **Evidence**: KNOWLEDGE.md 2026-10-26 section (removed during cleanup on 2026-12-27).
+
+### 6. Chotu voice quality listening test pending
+- **Symptom**: the 2026-12-22 A/B results file marks the listening test as PENDING. Chotu-TTS was promoted to production the same day.
+- **Cause**: a verification gap, not a defect.
+- **Impact**: voice quality vs the retired Kokoro engine is unjudged in the repo record.
+- **Candidate fixes**: run the listening test on the Pi (WAVs in `tts-corpus/`). Record the judgment in the results file.
+- **Evidence**: `tts-corpus/results-chotu-ab-20261222.md` (Listening test section).
+
 ## Actual build status (as of 2026-12-22 — CHOTU-TTS + PARAKEET STT IN PRODUCTION)
 - **Chotu-TTS v0.3 is the production TTS engine (2026-12-22).** `tts.engine: "chotu"` is live on the Pi.
   - **A/B latency**: the first-chunk latency is 0.19s (5x faster than Kokoro's 0.95s). The total is 0.90s. Piper was 2.75s/3.15s.
@@ -42,7 +90,6 @@ description: Smart speaker project — ReSpeaker 2-Mic HAT (KS0314, WM8960) on R
   - lgpio was added. RPi.GPIO edge detection is broken on 64-bit (gpiozero "Failed to add edge detection"). lgpio>=0.2.2 is required (PyPI is 0.2.x!).
   - openwakeword is now a default dependency via the marker (linux + aarch64). Plain `uv sync` keeps it.
 - **Systemd is LIVE (phase 6 done during migration):** voice-assistant.service is enabled and running. Wake word + button + health endpoint are all green. The uptime-kuma monitor is at http://pi-speaker.local:8310/health. `journalctl -u voice-assistant -f` gives live logs. `scripts/pi-update.sh` auto-restarts the service on deploy.
-- Remaining: phases 1-5 on the new system still need to be verified (button conversation + "hey jarvis" live test + LED colors). Mixer levels may need fine-tuning for STT quality.
 - **Knowledge-miss via speaker FIXED (2026-11-01):**
   - Symptom: the jarvis workspace model used its attached Knowledge in the OpenWebUI chat UI but never through the speaker.
   - Root cause (per OpenWebUI docs "Server-Side Tool Calling (API)"): `/api/chat/completions` has three modes. A plain `{model, messages, stream:false}` request runs NO tools server-side. Workspace-model knowledge silently never triggers.
@@ -69,7 +116,6 @@ description: Smart speaker project — ReSpeaker 2-Mic HAT (KS0314, WM8960) on R
   - No language hallucination occurred on clear real speech (earlier Hindi drift only on mumbled placeholder audio).
   - Production: `stt.engine: "ollama"` (gemma4:e4b, keep_alive 30m). The health endpoint reports stt_engine.
   - Expected end-of-speech → first audio: ~2.4 s (was 3.7 s). A revert is one config line.
-  - Hardening backlog: an STT fallback to openwebui on ollama failure (mirrors the TTS fallback). VRAM contention on the 12 GB card is watched (gemma4:e4b resident ~5-6 GB).
 - **STT A/B harness + landscape correction (2026-11-01):**
   - `scripts/stt-ab-test.py` records a real-mic corpus. It runs both engines over identical audio. It produces a transcript+latency report.
   - Config switch: `stt.engine` openwebui|ollama. The daemon dispatch and the health endpoint expose it.
@@ -77,13 +123,11 @@ description: Smart speaker project — ReSpeaker 2-Mic HAT (KS0314, WM8960) on R
   - Ollama 0.40.x "speech models" = Phonon (Gradium TTS), **macOS-only as of 0.40.12, Linux "coming soon"**. Phonon is not usable on gpu-machine. GPU TTS stays piper-on-Pi until Phonon is available on Linux (or Kokoro-FastAPI if wanted sooner).
   - Ollama's `input_audio` chat path works with audio-capable chat models. **gemma4:e4b (already on gpu-machine) transcribed a synthetic piper sentence PERFECTLY at 0.31 s warm** (vs 1.78–1.81 s whisper-base on app_server, 5.8×). Cold load was 43 s (9.6 GB model from NAS CIFS). This was mitigated with `keep_alive: 30m` in the STT payload.
   - Caveats: gemma4 is a chat model doing transcription as a party trick. Quality on real mic + fan audio was unverified. VRAM residency contends with other models on the 12 GB card.
-  - NEXT: the real-voice corpus was recorded (`stt-ab-test.py record --n 8`, speech at the HAT). It was compared before `stt.engine` was flipped.
 - **Latency — final measured state (2026-10-26, accepted as good enough):**
   - 6 real-world wake-word turns were measured after the streaming rework + tightened prompt.
   - End-of-speech → first audio: **3.2–4.1 s, avg ~3.7 s** (was ~6.4 s pre-streaming, ~9 s before any streaming).
   - Component split: STT ~1.65 s (45%, server-side whisper-base — now the floor). TTS first sentence ~1.75 s (47%, tracks first-sentence length). LLM ~0.3 s (8%).
   - One outlier turn: STT 3.9 s with a garbled transcript (server-side hiccup or muddy utterance).
-  - One remaining lever, if ever needed: whisper-tiny on the server (~-0.8 s, accuracy cost). Another lever: the first TTS sentence is split at commas (~-0.5–1 s, code).
   - Known benign behavior: openWakeWord's rolling buffer scores the utterance tail right after capture resumes (0.96–1.00). The playback-start `wake.reset()` wipes it before it can trigger anything.
 - **Piper now runs the MAINTAINED wheel (2026-10-26):**
   - piper-tts 1.8.0 (OHF piper1-gpl) was installed on aarch64 (default dependency via marker, like openwakeword).
@@ -96,7 +140,6 @@ description: Smart speaker project — ReSpeaker 2-Mic HAT (KS0314, WM8960) on R
   - Resident piper + streaming playback was implemented (piper_engine.py). Piper only streams at SENTENCE granularity. Replies are split into sentences. Sentences are fed line-by-line through a queue-pipelined feeder thread. Sentence N plays while N+1 synthesizes.
   - The model prewarms at daemon boot (4.1 s, off critical path). Barge-in kills the resident process (lazy respawn).
   - Measured: first audio 2.2 s (was 8.9 s, ~4×). The turn wall time was 10.6 s for 6 s speech (was 15.4 s).
-  - Remaining levers: a tighter system prompt for shorter replies. Sentence gaps under RTF>1 load.
 - **Reproducibility (2026-10-26): the complete fresh-install runbook is `docs/pi-setup-from-scratch.md`.**
   - The minimal validated path needs NO seeed-voicecard repo at all (the kernel ships the wm8960 driver + `wm8960-soundcard` overlay).
   - The migration checklist (`docs/migration-64bit-checklist.md`) documents why the migration was needed.

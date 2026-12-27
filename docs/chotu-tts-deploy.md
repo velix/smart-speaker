@@ -162,10 +162,10 @@ The harness compares three engines:
 - **B: chotu-local** runs in-process on the Pi.
 - **C: chotu-remote** runs over HTTP on smallthink.
 
-## Known unknowns (to verify in A/B)
+## Known unknowns (status after the 2026-12-22 A/B)
 
-- **Voice quality vs Kokoro**: Kokoro was "clearly better than piper" in blind listening (2026-11-01). Chotu-TTS quality is untested. This is the primary A/B question.
-- **Pi 3B actual RTF**: The claimed 125x real-time figure is for x86. Real aarch64 numbers on Cortex-A53 @ 1.2GHz must be measured. The estimate is 12-25x real-time.
-- **Pi vs smallthink latency gap**: The latency gap quantifies whether the network hop to smallthink is worth it when the Pi is under load.
-- **CPU contention on Pi**: The Pi shares 4 cores between openwakeword, VAD, and chotu synthesis. Wake word is paused during playback, but VAD may still run.
-- **Thermal throttling**: The Pi 3B hits the 60°C soft limit under sustained load.
+- **Voice quality vs Kokoro**: still open. The listening test is marked PENDING in `tts-corpus/results-chotu-ab-20261222.md`. Kokoro was "clearly better than piper" in blind listening (2026-11-01).
+- **Pi 3B actual RTF**: answered. RTF ~0.20 (~5x real-time) was measured on 2026-12-22. Results: `tts-corpus/results-chotu-ab-20261222.md`.
+- **Pi vs smallthink latency gap**: answered. First chunk was 0.19 s local vs 0.21 s remote. The network hop adds ~0.02 s.
+- **CPU contention on Pi**: answered. First chunk was 0.078 s idle vs 0.150 s with 3 of 4 cores busy. Results: `tts-corpus/results-chotu-contention-20261222.md`.
+- **Thermal throttling**: still open. Sustained-load throttling was not measured.

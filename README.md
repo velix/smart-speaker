@@ -5,25 +5,29 @@ running 64-bit Raspberry Pi OS (trixie).
 Audio in/out via the HAT (mic capture, 3.5 mm jack to a powered speaker).
 
 Wake word, VAD capture, and playback are run locally.
-Everything intelligent is hosted on the homelab: STT and TTS on Ollama/Kokoro
-(GPU box), reasoning/personality/knowledge behind OpenWebUI.
+STT is hosted on smallthink (Parakeet, CPU). TTS is run locally on the Pi
+(Chotu). Reasoning, personality, and knowledge are behind OpenWebUI.
+Reply compression is run on the Strata engine (gpu-machine).
 
 Pipeline: **openWakeWord (local) → webrtcvad → STT → LLM → TTS → playback**,
 with barge-in and a health endpoint for uptime-kuma.
 Barge-in means playback is stopped by the wake word or the HAT button.
 
 Current engine choices (all swappable in `config.yaml`, A/B validated
-2026-11-01/02 — measurements in `KNOWLEDGE.md`):
+2026-11-01 to 2026-12-27 — measurements in `KNOWLEDGE.md`):
 
 | Stage | Engine | Where | Measured |
 |---|---|---|---|
 | Wake word | openWakeWord `hey_jarvis` (onnx) | Pi | RTF ~0.5 (real-time) |
-| STT | Ollama `gemma4:e4b` via `input_audio` chat + vocabulary `hints` | GPU box | ~0.3–0.6 s |
-| LLM | OpenWebUI workspace model `jarvis` (server-side chat) | OpenWebUI | ~1–3 s (tool turns) |
-| TTS | Kokoro-FastAPI (`af_heart`), clause-pipelined | GPU box (GPU) | first audio ~0.16 s |
-| TTS fallback | piper (maintained `piper-tts` wheel) | Pi (local) | ~1.7 s, automatic |
+| STT | Parakeet TDT 0.6B v3 (onnx-asr), `stt.engine: "whisper"` | smallthink (CPU) | mean 0.40 s |
+| LLM | OpenWebUI workspace model `jarvis` (server-side chat) | OpenWebUI | ~1 s plain, 14 s live tool turn |
+| Reply compression | Strata engine `qwen4-35b-a3b-ud-q4_k_xl` | gpu-machine | 3.58 s live (236-word reply) |
+| TTS | Chotu-TTS v0.3 (in-process ONNX), `tts.engine: "chotu"` | Pi (CPU) | first chunk 0.19 s |
+| TTS fallback | piper (maintained `piper-tts` wheel) | Pi (local) | first chunk 2.75 s (A/B), automatic |
 
-End-to-end: roughly **1.5–2 s** from end of speech to first audio.
+End-to-end: roughly **1.5–2.5 s** from end of speech to first audio on short
+turns (component estimate). Tool turns with compression measured **19.0 s** on
+2026-12-27 (see `KNOWLEDGE.md`).
 
 Managed with [uv](https://docs.astral.sh/uv/).
 
@@ -38,9 +42,11 @@ src/voice_assistant/
     audio_io.py           # mic capture (stereo → mono), playback, PCM/WAV/MP3 conversion
     vad.py                # webrtcvad end-of-speech detection
     wake_word.py          # openWakeWord + GPIO17 button trigger
-    ollama_stt.py         # STT via Ollama chat models (gemma4) + reply compression
+    ollama_stt.py         # reply compression client (Strata) + dormant Ollama STT path
+    whisper_stt.py        # STT via OpenAI-compatible /v1/audio/transcriptions (Parakeet)
     openwebui_client.py   # OpenWebUI client: server-side chat (Path A), STT/TTS fallbacks
-    openai_tts.py         # TTS via OpenAI-compatible /v1/audio/speech (Kokoro-FastAPI)
+    openai_tts.py         # TTS via OpenAI-compatible /v1/audio/speech (dormant — Kokoro retired)
+    chotu_tts.py          # Chotu-TTS v0.3 in-process on the Pi (production TTS)
     piper_engine.py       # local piper TTS (fallback engine), sentence-streamed
     leds.py               # APA102 status LEDs (optional)
     health.py             # GET /health JSON endpoint
@@ -92,7 +98,7 @@ Precedence order: env vars, then the local file, then config.yaml.
 
 Selected by `stt.engine` in config.yaml:
 
-- `"ollama"` — any audio-capable Ollama chat model via the
+- `"ollama"` (dormant) — any audio-capable Ollama chat model via the
   OpenAI-compatible `/v1/chat/completions` with an `input_audio` part
   (`gemma4:e4b`: warm ~0.3 s, better accuracy than whisper-base in the A/B
   test). Because the transcriber is an LLM, `stt.ollama.hints` is applied to
@@ -107,22 +113,20 @@ Selected by `stt.engine` in config.yaml:
   - `stt.ollama.timeout` (default `180` s) is the read timeout for STT and
     compression calls. The default is sized to cover a cold model load while
     the GPU box is busy (measured over 60 s on 2026-11-27).
-  - The same warm model is also used as the **reply compressor** for
-    over-long LLM replies (`server.max_reply_words`). Ollama's native
-    `/api/chat` is used for the compression call, with `think: false`. It is
-    ignored by the OpenAI-compatible endpoint. Otherwise, 200–600 thinking
-    tokens are burned by Gemma4.
-- `"whisper"` (**current** since 2026-12-08) — speaches container
-  (faster-whisper large-v3-turbo, int8) on gpu-machine via CUDA,
-  OpenAI-compatible `/v1/audio/transcriptions` (`stt.whisper.base_url`,
-  host port 8070).
-  - Measured 2026-12-06 on the corpus: 8/8 correct transcripts, mean 0.49 s,
-    ~1.2 GB VRAM resident (gemma4:e4b warm was 0.32 s / 6-of-8).
-  - `stt.whisper.hints` are sent as whisper `prompt` (initial_prompt) and
-    `hotwords`.
-  - The model must be present in the container's HF cache (preloaded with
-    `POST /api/ps/{model}`). The model card README in the cache is required
-    by the build (details in docs/stt-cpu-options.md).
+  - Historical: this warm model was also used as the **reply compressor**
+    before 2026-12-23. Compression now uses `stt.whisper.compress` (Strata
+    engine). The native `/api/chat` path with `think: false` remains available
+    for Ollama-style compressors.
+- `"whisper"` (**current** since 2026-12-22) — Parakeet TDT 0.6B v3
+  (onnx-asr, CPU) on smallthink, OpenAI-compatible `/v1/audio/transcriptions`
+  (`stt.whisper.base_url`, host port 8070). Zero VRAM.
+  - Measured 2026-12-22 on the corpus: 7-8/8 correct transcripts, mean 0.40 s.
+    Results: `stt-corpus/results-parakeet-ab-20261222.md`.
+    Deploy: `docs/smallthink-parakeet/`.
+  - `stt.whisper.hints` are sent as `prompt` and `hotwords` fields. The
+    Parakeet server accepts but ignores them.
+  - Reply compression is configured under `stt.whisper.compress`. It uses the
+    Strata engine on gpu-machine (OpenAI-compatible `/v1/chat/completions`).
 - `"openwebui"` — server-side Whisper (fallback — ~1.9 s with `base`).
 
 ## LLM (OpenWebUI server-side chat)
@@ -161,9 +165,14 @@ sent with `[]`.
 
 Selected by `tts.engine` in config.yaml:
 
-- `"openai"` (**current**) — any OpenAI-compatible `/v1/audio/speech`
-  endpoint. Today this is Kokoro-FastAPI on the GPU box (deploy notes:
-  `docs/kokoro-tts-deploy.md`).
+- `"chotu"` (**current** since 2026-12-22) — Chotu-TTS v0.3 in-process ONNX
+  on the Pi. First chunk 0.19 s, zero network dependency. Deploy notes:
+  `docs/chotu-tts-deploy.md`. A remote instance on smallthink:8881 is a
+  manual override.
+- `"openai"` (dormant) — any OpenAI-compatible `/v1/audio/speech`
+  endpoint. It was Kokoro-FastAPI on the GPU box until 2026-12-22 (retired:
+  no VRAM left beside the Strata engine). Deploy notes:
+  `docs/kokoro-tts-deploy.md` (historical).
   - A whole request is synthesized by the endpoint before streaming. It is
     therefore pipelined **sentence by sentence** on a feeder thread.
   - Playback is started on the first sentence while the rest is still
@@ -176,7 +185,7 @@ Selected by `tts.engine` in config.yaml:
   there. Why the built-in one is broken is documented in `docs/tts-notes.md`.
 
 If the primary engine fails, `tts.fallback` is used (default: `piper`).
-Speech from the speaker continues when the GPU box is down.
+Speech from the speaker continues when the primary engine is down.
 
 ## Health endpoint (uptime-kuma)
 
@@ -191,8 +200,8 @@ Speech from the speaker continues when the GPU box is down.
   "capture_mic": "ready",
   "output_speaker": "ready",
   "trigger": {"wake_word": true, "button": true},
-  "tts_engine": "openai",
-  "stt_engine": "ollama",
+  "tts_engine": "chotu",
+  "stt_engine": "whisper",
   "turns": 12
 }
 ```
@@ -238,6 +247,10 @@ The full runbook is `docs/pi-setup-from-scratch.md`. The short version:
 
 - `docs/pi-setup-from-scratch.md` — full fresh-Pi runbook (overlay, mixer, deploy)
 - `docs/migration-64bit-checklist.md` — the 32→64-bit migration, as executed
-- `docs/kokoro-tts-deploy.md` — Kokoro-FastAPI GPU deployment (compose + gotchas)
+- `docs/smallthink-parakeet/` — Parakeet STT deployment on smallthink (production)
+- `docs/chotu-tts-deploy.md` — Chotu-TTS deployment (production TTS)
+- `docs/kokoro-tts-deploy.md` — Kokoro-FastAPI GPU deployment (retired engine, historical)
+- `docs/openwebui-api-notes.md` — OpenWebUI API findings + parked options
 - `docs/tts-notes.md` — why OpenWebUI/Mistral TTS didn't work. Engine survey
+- `compress-corpus/` — compression-path latency results
 - `KNOWLEDGE.md` — append-only engineering log: measurements, A/B results, root causes
