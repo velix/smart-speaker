@@ -79,13 +79,13 @@ stt:
     hints: [fitlen, littlewyse, prox, proxmox, gpu-machine, app_server, unraid,
             Ollama, Kokoro, jarvis, Velisarios, deytes]
     # Over-budget reply compression (server.max_reply_words): uses the
-    # Strata engine (Inkling-2-Mini SQ-10) on gpu-machine:8090 — always
+    # Strata engine (Qwen4-35B-A3B UD-Q4_K_XL) on gpu-machine:8090 — always
     # resident, OpenAI-compatible API. API key goes in config.local.yaml
     # (secret, not in this public repo). Without this block, compression
     # falls back to a plain OpenWebUI completion.
     compress:
       base_url: "http://192.168.10.239:8090/v1"
-      model: "inkling-2-mini-sq-10"
+      model: "qwen4-35b-a3b-ud-q4_k_xl"
       api_style: "openai"     # Strata uses OpenAI-compatible /v1/chat/completions
       timeout: 120
       # api_key: set in config.local.yaml (64-char Bearer token from
